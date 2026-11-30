@@ -1,5 +1,12 @@
+import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+
+execSync("npm run build:auth", {
+    cwd: path.join(import.meta.dirname, ".."),
+    env: { ...process.env, NEXT_PUBLIC_ENTE_IS_EXTENSION: "1" },
+    stdio: "inherit",
+});
 
 const appDir = path.join(import.meta.dirname, "../apps/auth");
 const extensionDir = path.join(appDir, "out");

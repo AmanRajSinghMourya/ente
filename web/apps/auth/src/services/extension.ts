@@ -10,7 +10,10 @@ declare const chrome: {
             remove: (key: string) => Promise<void>;
         };
     };
-    tabs: { create: (options: { url: string }) => Promise<unknown> };
+    tabs: {
+        create: (options: { url: string }) => Promise<{ id?: number }>;
+        getCurrent: () => Promise<{ id?: number } | undefined>;
+    };
 };
 
 export const isExtensionPopup = () =>
@@ -18,17 +21,22 @@ export const isExtensionPopup = () =>
     new URLSearchParams(window.location.search).get("popup") === "1";
 
 export const openExtensionSignIn = async () => {
-    await chrome.storage.session.set({ signInPending: true });
-    await chrome.tabs.create({ url: chrome.runtime.getURL("index.html") });
+    const tab = await chrome.tabs.create({
+        url: chrome.runtime.getURL("index.html"),
+    });
+    await chrome.storage.session.set({ signInTabID: tab.id });
 };
 
 export const shareExtensionUnlock = async () => {
-    const { signInPending } = await chrome.storage.session.get("signInPending");
-    if (!signInPending) return;
+    const [{ signInTabID }, tab] = await Promise.all([
+        chrome.storage.session.get("signInTabID"),
+        chrome.tabs.getCurrent(),
+    ]);
+    if (signInTabID === undefined || signInTabID !== tab?.id) return;
     const masterKey = await masterKeyFromSession();
     if (!masterKey) return;
     await chrome.storage.session.set({ masterKey });
-    await chrome.storage.session.remove("signInPending");
+    await chrome.storage.session.remove("signInTabID");
 };
 
 export const extensionMasterKey = async () => {
