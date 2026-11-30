@@ -11,7 +11,11 @@ declare const chrome: {
         };
     };
     tabs: {
-        create: (options: { url: string }) => Promise<{ id?: number }>;
+        create: (options: {
+            url: string;
+            active: boolean;
+        }) => Promise<{ id?: number }>;
+        update: (id: number, options: { active: boolean }) => Promise<unknown>;
         getCurrent: () => Promise<{ id?: number } | undefined>;
     };
 };
@@ -21,10 +25,12 @@ export const isExtensionPopup = () =>
     new URLSearchParams(window.location.search).get("popup") === "1";
 
 export const openExtensionSignIn = async () => {
-    const tab = await chrome.tabs.create({
+    const { id } = await chrome.tabs.create({
         url: chrome.runtime.getURL("index.html"),
+        active: false,
     });
-    await chrome.storage.session.set({ signInTabID: tab.id });
+    await chrome.storage.session.set({ signInTabID: id });
+    if (id !== undefined) await chrome.tabs.update(id, { active: true });
 };
 
 export const shareExtensionUnlock = async () => {
