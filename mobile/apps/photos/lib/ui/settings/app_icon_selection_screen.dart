@@ -6,44 +6,8 @@ import "package:ente_ui/components/loading_widget.dart";
 import "package:figma_squircle/figma_squircle.dart";
 import "package:flutter/material.dart";
 import "package:photos/models/app_icon.dart";
-import "package:photos/service_locator.dart";
 import "package:photos/services/app_icon_service.dart";
 import "package:photos/theme/ente_theme.dart";
-import "package:shared_preferences/shared_preferences.dart";
-
-enum AppIcon {
-  iconChristmas(
-    "Christmas",
-    christmasAppIconId,
-    "assets/launcher_icon/icon-christmas.png",
-  ),
-  iconGreen("Default", "IconGreen", "assets/launcher_icon/icon-green.png"),
-  iconLight("Light", "IconLight", "assets/launcher_icon/icon-light.png"),
-  iconDark("Dark", "IconDark", "assets/launcher_icon/icon-dark.png"),
-  iconOG("OG", "IconOG", "assets/launcher_icon/icon-og.png"),
-  iconDuckyHuggingE(
-    "Ducky",
-    "IconDuckyHuggingE",
-    "assets/launcher_icon/icon-ducky-hugging-e.png",
-  );
-
-  final String name;
-  final String id;
-  final String path;
-  const AppIcon(this.name, this.id, this.path);
-}
-
-final _appIcons = AppIconService(
-  AppIcon.values.map((icon) => icon.id).toList(),
-  AppIcon.iconGreen.id,
-  SharedPreferencesAsync(),
-  () => ChristmasIconPeriod.active(
-    DateTime.now(),
-    internalUser: flagService.internalUser,
-  ),
-);
-
-void startAppIconUpdates() => _appIcons.start();
 
 class AppIconSelectionScreen extends StatefulWidget {
   const AppIconSelectionScreen({super.key});
@@ -53,6 +17,8 @@ class AppIconSelectionScreen extends StatefulWidget {
 }
 
 class _AppIconSelectionScreenState extends State<AppIconSelectionScreen> {
+  final _appIcons = AppIconService.instance;
+
   @override
   void initState() {
     super.initState();

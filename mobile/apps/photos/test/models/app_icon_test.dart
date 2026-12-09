@@ -1,7 +1,10 @@
+import "package:flutter/foundation.dart";
 import "package:flutter/services.dart";
+import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:photos/models/app_icon.dart";
 import "package:photos/services/app_icon_service.dart";
+import "package:photos/settings/local_settings.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
 void main() {
@@ -28,24 +31,17 @@ void main() {
   });
 
   late String launcherIcon;
-  late _DevicePreferences prefs;
+  late SharedPreferences prefs;
   ChristmasIconPeriod? period;
-  final iconIds = [
-    "IconGreen",
-    "IconDark",
-    "IconDuckyHuggingE",
-    "IconChristmas",
-  ];
-  Future<void> launch({String? selection}) => AppIconService(
-    iconIds,
-    "IconGreen",
-    prefs,
-    () => period,
-  ).refresh(selection: selection);
+  AppIconService service() =>
+      AppIconService(LocalSettings(prefs), () => period);
+  Future<void> launch({String? selection}) =>
+      service().refresh(selection: selection);
   const channel = MethodChannel("launcher_icon_switcher");
 
-  setUp(() {
-    prefs = _DevicePreferences();
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    prefs = await SharedPreferences.getInstance();
     launcherIcon = "IconDuckyHuggingE";
     period = ChristmasIconPeriod.preview;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -87,17 +83,34 @@ void main() {
       expect(launcherIcon, "IconDark");
     },
   );
-}
 
-class _DevicePreferences extends Fake implements SharedPreferencesAsync {
-  final _values = <String, Object>{};
-  @override
-  Future<String?> getString(String key) async => _values[key] as String?;
-  @override
-  Future<void> setString(String key, String value) async =>
-      _values[key] = value;
-  @override
-  Future<void> setBool(String key, bool value) async => _values[key] = value;
-  @override
-  Future<bool?> getBool(String key) async => _values[key] as bool?;
+  test(
+    "logout clears account preferences and keeps the launcher choice",
+    () async {
+      await prefs.setString("account-data", "clear on logout");
+      await launch();
+      await LocalSettings(prefs).clearForLogout();
+      expect(prefs.containsKey("account-data"), isFalse);
+      period = null;
+      await launch();
+      expect(launcherIcon, "IconDuckyHuggingE");
+    },
+  );
+
+  test("starting twice registers only one resume callback", () async {
+    final binding = TestWidgetsFlutterBinding.ensureInitialized();
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.detached);
+    final icons = service();
+    addTearDown(icons.dispose);
+    var refreshes = 0;
+    icons.addListener(() => refreshes++);
+    icons.start();
+    icons.start();
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await Future<void>.delayed(Duration.zero);
+    expect(launcherIcon, "IconChristmas");
+    expect(refreshes, 1);
+  });
 }

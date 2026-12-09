@@ -1,9 +1,11 @@
 import "dart:io";
 
 import 'package:home_widget/home_widget.dart' as hw;
+import "package:logging/logging.dart";
 import 'package:photos/app_mode.dart';
 import 'package:photos/core/configuration.dart';
 import 'package:photos/core/constants.dart';
+import "package:photos/models/app_icon.dart";
 import 'package:photos/ui/viewer/gallery/component/group/type.dart';
 import "package:photos/utils/ram_check_util.dart";
 import 'package:shared_preferences/shared_preferences.dart';
@@ -100,6 +102,9 @@ class LocalSettings {
   static const _kCFUploadProxyEnabled = "ls.cf_upload_proxy_enabled";
   static const _kSharedPhotoFeedCutoffTime = "ls.shared_photo_feed_cutoff_time";
   static const _memoryLaneSeenKey = "faces_timeline_seen_person_ids";
+  static const _kPreferredAppIcon = "ls.preferred_app_icon";
+  static const _kDismissedAppIconPeriod =
+      "ls.christmas_icon_2026_dismissed_period";
   static const _kChristmasBannerEnabled = "ls.christmas_banner_enabled";
   static const _kPetRecognitionEnabled = "ls.pet_recognition_enabled";
   static const _kAutoMergeThresholdOverride = "ml_debug.auto_merge_threshold";
@@ -610,6 +615,44 @@ class LocalSettings {
     final cutoff = DateTime.now().microsecondsSinceEpoch;
     _prefs.setInt(_kSharedPhotoFeedCutoffTime, cutoff).ignore();
     return cutoff;
+  }
+
+  String? get preferredAppIcon => _prefs.getString(_kPreferredAppIcon);
+
+  Future<void> setPreferredAppIcon(String icon) async {
+    if (!await _prefs.setString(_kPreferredAppIcon, icon)) {
+      throw StateError("Could not save the preferred app icon");
+    }
+  }
+
+  bool isAppIconDismissed(ChristmasIconPeriod period) =>
+      _prefs.getString(_kDismissedAppIconPeriod) == period.name;
+
+  Future<void> setDismissedAppIconPeriod(ChristmasIconPeriod? period) async {
+    final saved = period == null
+        ? await _prefs.remove(_kDismissedAppIconPeriod)
+        : await _prefs.setString(_kDismissedAppIconPeriod, period.name);
+    if (!saved) {
+      throw StateError("Could not save the app icon dismissal");
+    }
+  }
+
+  Future<void> clearForLogout() async {
+    final icon = preferredAppIcon;
+    final period = _prefs.getString(_kDismissedAppIconPeriod);
+    await _prefs.clear();
+    try {
+      if (icon != null) {
+        await setPreferredAppIcon(icon);
+      }
+      if (period != null) {
+        await _prefs.setString(_kDismissedAppIconPeriod, period);
+      }
+    } catch (error, stack) {
+      Logger(
+        "LocalSettings",
+      ).warning("Could not retain icon settings at logout", error, stack);
+    }
   }
 
   bool get isChristmasBannerEnabled =>
