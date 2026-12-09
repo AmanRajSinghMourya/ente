@@ -205,7 +205,6 @@ Future<void> _runInForeground(
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      AppLifecycleService.instance.startAppIconUpdates();
       unawaited(SemanticSearchService.instance.init());
       unawaited(MemoryLaneService.instance.init());
       unawaited(MemoryMusicService.instance.prepare());

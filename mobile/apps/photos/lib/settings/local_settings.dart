@@ -101,8 +101,7 @@ class LocalSettings {
   static const _kSharedPhotoFeedCutoffTime = "ls.shared_photo_feed_cutoff_time";
   static const _memoryLaneSeenKey = "faces_timeline_seen_person_ids";
   static const _kPreferredAppIcon = "ls.preferred_app_icon";
-  static const _kDismissedAppIconPeriod =
-      "ls.christmas_icon_2026_dismissed_period";
+  static const _kChristmasIconApplied = "ls.christmas_icon_2026_applied_";
   static const _kChristmasBannerEnabled = "ls.christmas_banner_enabled";
   static const _kPetRecognitionEnabled = "ls.pet_recognition_enabled";
   static const _kAutoMergeThresholdOverride = "ml_debug.auto_merge_threshold";
@@ -617,16 +616,19 @@ class LocalSettings {
 
   String? get preferredAppIcon => _prefs.getString(_kPreferredAppIcon);
 
-  String? get dismissedAppIconPeriod =>
-      _prefs.getString(_kDismissedAppIconPeriod);
+  bool hasAppliedChristmasIcon(String period) =>
+      _prefs.getBool(_kChristmasIconApplied + period) ??
+      _prefs.getString("ls.christmas_icon_2026_dismissed_period") == period;
 
-  Future<void> saveAppIcon(String icon, {String? dismissedPeriod}) async {
-    if (!await _prefs.setString(_kPreferredAppIcon, icon) ||
-        !await _prefs.setString(
-          _kDismissedAppIconPeriod,
-          dismissedPeriod ?? "",
-        )) {
-      throw StateError("Could not save app icon choice");
+  Future<void> rememberAppIcon(String icon) async {
+    if (!await _prefs.setString(_kPreferredAppIcon, icon)) {
+      throw StateError("Could not remember the previous app icon");
+    }
+  }
+
+  Future<void> markChristmasIconApplied(String period) async {
+    if (!await _prefs.setBool(_kChristmasIconApplied + period, true)) {
+      throw StateError("Could not save the Christmas icon window");
     }
   }
 

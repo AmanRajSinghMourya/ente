@@ -25,6 +25,8 @@ import "package:photos/services/memory_home_widget_service.dart";
 import "package:photos/services/people_home_widget_service.dart";
 import 'package:photos/services/sync/sync_service.dart';
 import "package:photos/ui/picker/external_media_picker_page.dart";
+import "package:photos/ui/settings/app_icon_selection_screen.dart"
+    show updateAppIcon;
 import 'package:photos/ui/tabs/home_widget.dart';
 import "package:photos/ui/viewer/actions/file_viewer.dart";
 import "package:photos/utils/background_tasks.dart";
@@ -87,6 +89,9 @@ class _EnteAppState extends State<EnteApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     setupSubscription();
     if (!_isPickerLaunch) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(updateAppIcon(DateTime.now()));
+      }
       memoriesCacheService.onAppOpened();
     }
   }
@@ -277,6 +282,7 @@ class _EnteAppState extends State<EnteApp> with WidgetsBindingObserver {
       if (_isPickerLaunch) {
         return;
       }
+      unawaited(updateAppIcon(DateTime.now()));
       if (_wasPaused) {
         _wasPaused = false;
         unawaited(_reloadCachesUpdatedInBackground(lastAppOpenTime));
