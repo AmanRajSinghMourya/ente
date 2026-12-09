@@ -5,12 +5,11 @@ import "package:ente_strings/ente_strings.dart";
 import "package:ente_ui/components/loading_widget.dart";
 import "package:figma_squircle/figma_squircle.dart";
 import "package:flutter/material.dart";
-import "package:launcher_icon_switcher/launcher_icon_switcher.dart";
-import "package:logging/logging.dart";
 import "package:photos/models/app_icon.dart";
 import "package:photos/service_locator.dart";
 import "package:photos/services/app_icon_service.dart";
 import "package:photos/theme/ente_theme.dart";
+import "package:shared_preferences/shared_preferences.dart";
 
 enum AppIcon {
   iconChristmas(
@@ -34,6 +33,18 @@ enum AppIcon {
   const AppIcon(this.name, this.id, this.path);
 }
 
+final _appIcons = AppIconService(
+  AppIcon.values.map((icon) => icon.id).toList(),
+  AppIcon.iconGreen.id,
+  SharedPreferencesAsync(),
+  () => ChristmasIconPeriod.active(
+    DateTime.now(),
+    internalUser: flagService.internalUser,
+  ),
+);
+
+void startAppIconUpdates() => _appIcons.start();
+
 class AppIconSelectionScreen extends StatefulWidget {
   const AppIconSelectionScreen({super.key});
 
@@ -42,56 +53,31 @@ class AppIconSelectionScreen extends StatefulWidget {
 }
 
 class _AppIconSelectionScreenState extends State<AppIconSelectionScreen> {
-  final _logger = Logger("_AppIconSelectionScreenState");
-  final _iconSwitcher = LauncherIconSwitcher();
-  final _appIcons = AppIconService.instance;
-  late final AppLifecycleListener _lifecycleListener;
-  String? _currentIcon;
-
   @override
   void initState() {
     super.initState();
-    _lifecycleListener = AppLifecycleListener(onResume: _reloadIcon);
-    _reloadIcon();
+    _appIcons.addListener(_iconChanged);
+    unawaited(_appIcons.refresh());
   }
 
   @override
   void dispose() {
-    _lifecycleListener.dispose();
+    _appIcons.removeListener(_iconChanged);
     super.dispose();
   }
 
-  void _reloadIcon() {
-    unawaited(
-      _appIcons.withIconLock(_loadIcon).onError((error, stackTrace) {
-        _logger.severe("Error getting current icon", error, stackTrace);
-      }),
-    );
-  }
-
-  Future<void> _loadIcon() async {
-    await _iconSwitcher.initialize(
-      AppIcon.values.map((e) => e.id).toList(),
-      AppIcon.iconGreen.id,
-    );
-    await _iconSwitcher.getCurrentIcon().then((icon) {
-      _logger.info("Current icon is " + icon);
-      if (!mounted) return;
-      setState(() {
-        _currentIcon = icon;
-      });
-    });
-  }
+  void _iconChanged() => setState(() {});
 
   @override
   Widget build(BuildContext context) {
-    final showChristmas = isChristmasAppIconPeriod(DateTime.now());
+    final currentIcon = _appIcons.currentIcon;
+    final showChristmas = _appIcons.activePeriod() != null;
     final icons = showChristmas
         ? AppIcon.values
         : AppIcon.values.where((icon) => icon != AppIcon.iconChristmas);
     return SettingsPageScaffold(
       title: context.strings.appIcon,
-      children: _currentIcon == null
+      children: currentIcon == null
           ? [
               SizedBox(
                 height: MediaQuery.sizeOf(context).height / 2,
@@ -102,40 +88,13 @@ class _AppIconSelectionScreenState extends State<AppIconSelectionScreen> {
             ]
           : [
               for (final icon in icons)
-                _AppIconTile(icon, icon.id == _currentIcon, () {
-                  if (icon.id != _currentIcon ||
-                      (showChristmas && icon == AppIcon.iconGreen)) {
-                    unawaited(
-                      _appIcons.withIconLock(() => _changeIcon(icon.id)),
-                    );
-                  }
-                }),
+                _AppIconTile(
+                  icon,
+                  icon.id == currentIcon,
+                  () => unawaited(_appIcons.refresh(selection: icon.id)),
+                ),
             ],
     );
-  }
-
-  Future<void> _changeIcon(String icon) async {
-    try {
-      final inSeason = isChristmasAppIconPeriod(DateTime.now());
-      if (!inSeason && icon == AppIcon.iconChristmas.id) return;
-      if (inSeason &&
-          (icon == AppIcon.iconGreen.id || icon == AppIcon.iconChristmas.id)) {
-        await localSettings.setChristmasAppIconOptOut(
-          icon == AppIcon.iconGreen.id,
-        );
-      }
-      if (await _iconSwitcher.getCurrentIcon() != icon) {
-        _logger.info("Changing icon to " + icon);
-        await _iconSwitcher.setIcon(icon);
-        _logger.info("Icon changed to " + icon);
-      }
-      if (!mounted) return;
-      setState(() {
-        _currentIcon = icon;
-      });
-    } catch (error, stackTrace) {
-      _logger.severe("Error changing icon", error, stackTrace);
-    }
   }
 }
 

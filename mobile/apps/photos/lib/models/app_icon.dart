@@ -1,21 +1,21 @@
 const christmasAppIconId = "IconChristmas";
 
-bool isChristmasAppIconPeriod(DateTime time) {
-  final localTime = time.toLocal();
-  return !localTime.isBefore(DateTime(2026, 12, 24)) &&
-      localTime.isBefore(DateTime(2026, 12, 26));
-}
+enum ChristmasIconPeriod {
+  preview,
+  holiday;
 
-String launcherIconForDate(
-  String iconId,
-  DateTime time, {
-  required String defaultIconId,
-  bool christmasOptOut = false,
-}) {
-  if (iconId != defaultIconId && iconId != christmasAppIconId) {
-    return iconId;
+  static ChristmasIconPeriod? active(
+    DateTime time, {
+    required bool internalUser,
+  }) {
+    final date = time.toLocal();
+    if (date.year != 2026 || date.month != 12) {
+      return null;
+    }
+    return switch (date.day) {
+      11 || 12 when internalUser => preview,
+      >= 25 && <= 27 when internalUser => holiday,
+      _ => null,
+    };
   }
-  return isChristmasAppIconPeriod(time) && !christmasOptOut
-      ? christmasAppIconId
-      : defaultIconId;
 }
