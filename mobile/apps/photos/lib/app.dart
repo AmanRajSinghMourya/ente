@@ -18,6 +18,7 @@ import "package:photos/locale.dart";
 import "package:photos/service_locator.dart";
 import 'package:photos/services/app_lifecycle_service.dart';
 import "package:photos/services/app_navigation_service.dart";
+import "package:photos/services/christmas_app_icon_service.dart";
 import "package:photos/services/home_widget_service.dart";
 import "package:photos/services/machine_learning/ml_run_control.dart";
 import "package:photos/services/machine_learning/ml_service.dart";
@@ -25,8 +26,6 @@ import "package:photos/services/memory_home_widget_service.dart";
 import "package:photos/services/people_home_widget_service.dart";
 import 'package:photos/services/sync/sync_service.dart';
 import "package:photos/ui/picker/external_media_picker_page.dart";
-import "package:photos/ui/settings/app_icon_selection_screen.dart"
-    show updateAppIcon;
 import 'package:photos/ui/tabs/home_widget.dart';
 import "package:photos/ui/viewer/actions/file_viewer.dart";
 import "package:photos/utils/background_tasks.dart";
@@ -90,7 +89,7 @@ class _EnteAppState extends State<EnteApp> with WidgetsBindingObserver {
     setupSubscription();
     if (!_isPickerLaunch) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-        unawaited(updateAppIcon(DateTime.now()));
+        unawaited(ChristmasAppIconService.instance.update());
       }
       memoriesCacheService.onAppOpened();
     }
@@ -282,7 +281,7 @@ class _EnteAppState extends State<EnteApp> with WidgetsBindingObserver {
       if (_isPickerLaunch) {
         return;
       }
-      unawaited(updateAppIcon(DateTime.now()));
+      unawaited(ChristmasAppIconService.instance.update());
       if (_wasPaused) {
         _wasPaused = false;
         unawaited(_reloadCachesUpdatedInBackground(lastAppOpenTime));

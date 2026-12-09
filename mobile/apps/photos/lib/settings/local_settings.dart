@@ -100,9 +100,9 @@ class LocalSettings {
   static const _kCFUploadProxyEnabled = "ls.cf_upload_proxy_enabled";
   static const _kSharedPhotoFeedCutoffTime = "ls.shared_photo_feed_cutoff_time";
   static const _memoryLaneSeenKey = "faces_timeline_seen_person_ids";
-  static const _kPreferredAppIcon = "ls.preferred_app_icon";
-  static const _kChristmasIconApplied = "ls.christmas_icon_2026_applied_";
   static const _kChristmasBannerEnabled = "ls.christmas_banner_enabled";
+  static const _kChristmasIconWindow = "ls.christmas_icon_window_2026";
+  static const _kIconBeforeChristmas = "ls.icon_before_christmas_2026";
   static const _kPetRecognitionEnabled = "ls.pet_recognition_enabled";
   static const _kAutoMergeThresholdOverride = "ml_debug.auto_merge_threshold";
   static const _kDefaultClusteringDistanceOverride =
@@ -614,29 +614,23 @@ class LocalSettings {
     return cutoff;
   }
 
-  String? get preferredAppIcon => _prefs.getString(_kPreferredAppIcon);
-
-  bool hasAppliedChristmasIcon(String period) =>
-      _prefs.getBool(_kChristmasIconApplied + period) ??
-      _prefs.getString("ls.christmas_icon_2026_dismissed_period") == period;
-
-  Future<void> rememberAppIcon(String icon) async {
-    if (!await _prefs.setString(_kPreferredAppIcon, icon)) {
-      throw StateError("Could not remember the previous app icon");
-    }
-  }
-
-  Future<void> markChristmasIconApplied(String period) async {
-    if (!await _prefs.setBool(_kChristmasIconApplied + period, true)) {
-      throw StateError("Could not save the Christmas icon window");
-    }
-  }
-
   bool get isChristmasBannerEnabled =>
       _prefs.getBool(_kChristmasBannerEnabled) ?? true;
 
   Future<void> setChristmasBannerEnabled(bool value) async {
     await _prefs.setBool(_kChristmasBannerEnabled, value);
+  }
+
+  String? get christmasIconWindow => _prefs.getString(_kChristmasIconWindow);
+
+  Future<void> setChristmasIconWindow(String window) async {
+    await _prefs.setString(_kChristmasIconWindow, window);
+  }
+
+  String? get iconBeforeChristmas => _prefs.getString(_kIconBeforeChristmas);
+
+  Future<void> setIconBeforeChristmas(String icon) async {
+    await _prefs.setString(_kIconBeforeChristmas, icon);
   }
 
   AppMode get appMode {
