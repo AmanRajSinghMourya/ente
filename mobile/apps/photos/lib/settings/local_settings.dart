@@ -1,11 +1,9 @@
 import "dart:io";
 
 import 'package:home_widget/home_widget.dart' as hw;
-import "package:logging/logging.dart";
 import 'package:photos/app_mode.dart';
 import 'package:photos/core/configuration.dart';
 import 'package:photos/core/constants.dart';
-import "package:photos/models/app_icon.dart";
 import 'package:photos/ui/viewer/gallery/component/group/type.dart';
 import "package:photos/utils/ram_check_util.dart";
 import 'package:shared_preferences/shared_preferences.dart';
@@ -619,39 +617,16 @@ class LocalSettings {
 
   String? get preferredAppIcon => _prefs.getString(_kPreferredAppIcon);
 
-  Future<void> setPreferredAppIcon(String icon) async {
-    if (!await _prefs.setString(_kPreferredAppIcon, icon)) {
-      throw StateError("Could not save the preferred app icon");
-    }
-  }
+  String? get dismissedAppIconPeriod =>
+      _prefs.getString(_kDismissedAppIconPeriod);
 
-  bool isAppIconDismissed(ChristmasIconPeriod period) =>
-      _prefs.getString(_kDismissedAppIconPeriod) == period.name;
-
-  Future<void> setDismissedAppIconPeriod(ChristmasIconPeriod? period) async {
-    final saved = period == null
-        ? await _prefs.remove(_kDismissedAppIconPeriod)
-        : await _prefs.setString(_kDismissedAppIconPeriod, period.name);
-    if (!saved) {
-      throw StateError("Could not save the app icon dismissal");
-    }
-  }
-
-  Future<void> clearForLogout() async {
-    final icon = preferredAppIcon;
-    final period = _prefs.getString(_kDismissedAppIconPeriod);
-    await _prefs.clear();
-    try {
-      if (icon != null) {
-        await setPreferredAppIcon(icon);
-      }
-      if (period != null) {
-        await _prefs.setString(_kDismissedAppIconPeriod, period);
-      }
-    } catch (error, stack) {
-      Logger(
-        "LocalSettings",
-      ).warning("Could not retain icon settings at logout", error, stack);
+  Future<void> saveAppIcon(String icon, {String? dismissedPeriod}) async {
+    if (!await _prefs.setString(_kPreferredAppIcon, icon) ||
+        !await _prefs.setString(
+          _kDismissedAppIconPeriod,
+          dismissedPeriod ?? "",
+        )) {
+      throw StateError("Could not save app icon choice");
     }
   }
 

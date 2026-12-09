@@ -266,7 +266,7 @@ class Configuration implements LockScreenHost, AccountSettingsHost {
     await _clearTempFolderOnLogout();
 
     _cachedToken = null;
-    await LocalSettings(_preferences).clearForLogout();
+    await _preferences.clear();
     await _secureStorage.deleteAll();
     _key = null;
     _secretKey = null;

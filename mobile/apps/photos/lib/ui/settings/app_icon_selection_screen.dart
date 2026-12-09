@@ -5,8 +5,7 @@ import "package:ente_strings/ente_strings.dart";
 import "package:ente_ui/components/loading_widget.dart";
 import "package:figma_squircle/figma_squircle.dart";
 import "package:flutter/material.dart";
-import "package:photos/models/app_icon.dart";
-import "package:photos/services/app_icon_service.dart";
+import "package:photos/services/app_lifecycle_service.dart";
 import "package:photos/theme/ente_theme.dart";
 
 class AppIconSelectionScreen extends StatefulWidget {
@@ -17,18 +16,18 @@ class AppIconSelectionScreen extends StatefulWidget {
 }
 
 class _AppIconSelectionScreenState extends State<AppIconSelectionScreen> {
-  final _appIcons = AppIconService.instance;
+  final _lifecycle = AppLifecycleService.instance;
 
   @override
   void initState() {
     super.initState();
-    _appIcons.addListener(_iconChanged);
-    unawaited(_appIcons.refresh());
+    _lifecycle.appIcon.addListener(_iconChanged);
+    unawaited(_lifecycle.updateAppIcon(DateTime.now()));
   }
 
   @override
   void dispose() {
-    _appIcons.removeListener(_iconChanged);
+    _lifecycle.appIcon.removeListener(_iconChanged);
     super.dispose();
   }
 
@@ -36,11 +35,7 @@ class _AppIconSelectionScreenState extends State<AppIconSelectionScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final currentIcon = _appIcons.currentIcon;
-    final showChristmas = _appIcons.activePeriod() != null;
-    final icons = showChristmas
-        ? AppIcon.values
-        : AppIcon.values.where((icon) => icon != AppIcon.iconChristmas);
+    final currentIcon = _lifecycle.appIcon.value;
     return SettingsPageScaffold(
       title: context.strings.appIcon,
       children: currentIcon == null
@@ -53,12 +48,15 @@ class _AppIconSelectionScreenState extends State<AppIconSelectionScreen> {
               ),
             ]
           : [
-              for (final icon in icons)
-                _AppIconTile(
-                  icon,
-                  icon.id == currentIcon,
-                  () => unawaited(_appIcons.refresh(selection: icon.id)),
-                ),
+              for (final icon in AppIcon.values)
+                if (icon != AppIcon.iconChristmas || currentIcon.showChristmas)
+                  _AppIconTile(
+                    icon,
+                    icon.id == currentIcon.id,
+                    () => unawaited(
+                      _lifecycle.updateAppIcon(DateTime.now(), selection: icon),
+                    ),
+                  ),
             ],
     );
   }

@@ -41,7 +41,6 @@ import 'package:photos/module/upload/service/local_file_update_service.dart';
 import "package:photos/service_locator.dart";
 import "package:photos/services/account/purchase_update_listener.dart";
 import "package:photos/services/account/user_service.dart";
-import "package:photos/services/app_icon_service.dart";
 import 'package:photos/services/app_lifecycle_service.dart';
 import 'package:photos/services/collections_service.dart';
 import 'package:photos/services/favorites_service.dart';
@@ -206,7 +205,7 @@ Future<void> _runInForeground(
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      AppIconService.instance.start();
+      AppLifecycleService.instance.startAppIconUpdates();
       unawaited(SemanticSearchService.instance.init());
       unawaited(MemoryLaneService.instance.init());
       unawaited(MemoryMusicService.instance.prepare());
