@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:ente_ui/ocr/text_detection.dart' show TextBlock;
 import 'package:flutter/widgets.dart';
 
 class TextReadingOrderBlock {
@@ -191,3 +192,30 @@ class _TextColumn {
     bounds = bounds.expandToInclude(block.bounds);
   }
 }
+
+String fullTextInReadingOrder(List<TextBlock> blocks) {
+  final items = [
+    for (final (index, block) in blocks.indexed)
+      TextReadingOrderBlock(
+        index: index,
+        bounds: block.boundingBox,
+        text: block.text,
+      ),
+  ];
+  final buffer = StringBuffer();
+  Rect? previous;
+  for (final index in orderTextBlocksForReading(items)) {
+    final block = items[index];
+    if (previous != null) {
+      buffer.write(textBlockSeparator(previous, block.bounds));
+    }
+    buffer.write(block.text);
+    previous = block.bounds;
+  }
+  return buffer.toString();
+}
+
+String textBlockSeparator(Rect first, Rect second) =>
+    (second.top - first.top).abs() < min(first.height, second.height) * 0.6
+    ? ' '
+    : '\n';
