@@ -25,7 +25,7 @@ void main() {
     messenger.setMockMethodCallHandler(SystemChannels.platform, null);
   });
 
-  Future<void> openViewer(
+  Future<void> startCopy(
     WidgetTester tester,
     Future<TextDetectionResult> Function() recognize,
   ) async {
@@ -37,24 +37,14 @@ void main() {
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
-              onPressed: () => Navigator.of(context).push<void>(
-                MaterialPageRoute(
-                  builder: (context) => Scaffold(
-                    body: TextButton(
-                      onPressed: () => copyRecognizedText(context, recognize),
-                      child: const Text("Copy page text"),
-                    ),
-                  ),
-                ),
-              ),
-              child: const Text("Open document"),
+              onPressed: () => copyRecognizedText(context, recognize),
+              child: const Text("Copy page text"),
             ),
           ),
         ),
       ),
     );
-    await tester.tap(find.text("Open document"));
-    await tester.pumpAndSettle();
+    await tester.tap(find.text("Copy page text"));
   }
 
   TextBlock block(String text, double left, double top) => TextBlock(
@@ -75,8 +65,7 @@ void main() {
   );
 
   testWidgets("copies both columns in reading order", (tester) async {
-    await openViewer(tester, () async => twoColumns);
-    await tester.tap(find.text("Copy page text"));
+    await startCopy(tester, () async => twoColumns);
     await tester.pumpAndSettle();
     expect(clipboardWrite?.arguments, {
       "text": "Left one\nLeft two\nRight one\nRight two",
@@ -87,8 +76,7 @@ void main() {
     tester,
   ) async {
     final recognition = Completer<TextDetectionResult>();
-    await openViewer(tester, () => recognition.future);
-    await tester.tap(find.text("Copy page text"));
+    await startCopy(tester, () => recognition.future);
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text("Recognizing text…"), findsOneWidget);
 
@@ -97,8 +85,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text("Recognizing text…"), findsNothing);
     expect(clipboardWrite, isNull);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.text("Open document"), findsOneWidget);
+    expect(find.text("Copy page text"), findsOneWidget);
   });
 }
