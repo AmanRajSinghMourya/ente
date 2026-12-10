@@ -121,7 +121,7 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
               ? null
               : (context) => copyRecognizedText(
                   context,
-                  () => _ocr!.recognizeImageText(widget.localFile.path),
+                  () => _ocr.recognizeImageText(widget.localFile.path),
                 ),
         ),
         body: GestureDetector(
