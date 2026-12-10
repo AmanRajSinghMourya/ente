@@ -16,6 +16,7 @@ class ImageViewerPage extends StatefulWidget {
   const ImageViewerPage({
     super.key,
     required this.localFile,
+    required this.ocrEnabled,
     required this.fileName,
     required this.onOpenExternally,
     this.onDownload,
@@ -23,6 +24,7 @@ class ImageViewerPage extends StatefulWidget {
   });
 
   final File localFile;
+  final bool ocrEnabled;
   final String fileName;
   final ImageViewerAction onOpenExternally;
   final ImageViewerAction? onDownload;
@@ -39,7 +41,7 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
   static const _maxDimension = 3072;
 
   final _transformation = TransformationController();
-  final _ocr = DocumentOcr();
+  late final DocumentOcr? _ocr = widget.ocrEnabled ? DocumentOcr() : null;
   late final ImageProvider _image = ResizeImage(
     FileImage(widget.localFile),
     width: _maxDimension,
@@ -56,14 +58,14 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_failed) {
-        _ocr.preloadWhenOpened(ModalRoute.of(context)?.animation);
+        _ocr?.preloadWhenOpened(ModalRoute.of(context)?.animation);
       }
     });
   }
 
   @override
   void dispose() {
-    _ocr.dispose();
+    _ocr?.dispose();
     _transformation.dispose();
     unawaited(_image.evict());
     super.dispose();
@@ -115,11 +117,11 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
           onShare: widget.onShare,
           onDownload: widget.onDownload,
           onOpenExternally: widget.onOpenExternally,
-          onCopyText: _failed
+          onCopyText: _failed || _ocr == null
               ? null
               : (context) => copyRecognizedText(
                   context,
-                  () => _ocr.recognizeImageText(widget.localFile.path),
+                  () => _ocr!.recognizeImageText(widget.localFile.path),
                 ),
         ),
         body: GestureDetector(
@@ -148,44 +150,49 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
           });
         }
         _viewport = constraints.biggest;
+        final image = Image(
+          image: _image,
+          width: _viewport.width,
+          height: _viewport.height,
+          fit: BoxFit.contain,
+          semanticLabel: widget.fileName,
+          frameBuilder: (context, child, frame, loadedSynchronously) {
+            if (loadedSynchronously) return child;
+            return Stack(
+              alignment: Alignment.center,
+              children: [
+                if (frame == null) const LoadingComponent(),
+                AnimatedOpacity(
+                  opacity: frame == null ? 0 : 1,
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOut,
+                  child: child,
+                ),
+              ],
+            );
+          },
+          errorBuilder: (context, error, stack) {
+            _markFailed(error, stack);
+            return const SizedBox.shrink();
+          },
+        );
+        final ocr = _ocr;
         return InteractiveViewer(
           transformationController: _transformation,
           minScale: 1,
           maxScale: _maxScale,
-          child: DocumentTextSelection(
-            transformation: _transformation,
-            viewport: _viewport,
-            recognize: () => _ocr.recognizeImageText(widget.localFile.path),
-            onTap: canHideToolbar ? _toggleToolbar : null,
-            onLongPressSelection: canHideToolbar ? _hideToolbar : null,
-            topInset: topInset,
-            child: Image(
-              image: _image,
-              width: _viewport.width,
-              height: _viewport.height,
-              fit: BoxFit.contain,
-              semanticLabel: widget.fileName,
-              frameBuilder: (context, child, frame, loadedSynchronously) {
-                if (loadedSynchronously) return child;
-                return Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    if (frame == null) const LoadingComponent(),
-                    AnimatedOpacity(
-                      opacity: frame == null ? 0 : 1,
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeOut,
-                      child: child,
-                    ),
-                  ],
-                );
-              },
-              errorBuilder: (context, error, stack) {
-                _markFailed(error, stack);
-                return const SizedBox.shrink();
-              },
-            ),
-          ),
+          child: ocr == null
+              ? image
+              : DocumentTextSelection(
+                  transformation: _transformation,
+                  viewport: _viewport,
+                  recognize: () =>
+                      ocr.recognizeImageText(widget.localFile.path),
+                  onTap: canHideToolbar ? _toggleToolbar : null,
+                  onLongPressSelection: canHideToolbar ? _hideToolbar : null,
+                  topInset: topInset,
+                  child: image,
+                ),
         );
       },
     );
