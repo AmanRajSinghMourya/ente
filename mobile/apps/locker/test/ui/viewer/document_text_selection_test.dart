@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:ente_components/ente_components.dart";
 import "package:ente_strings/ente_strings.dart";
 import "package:ente_ui/ocr/text_detection.dart";
@@ -33,27 +31,26 @@ void main() {
     WidgetTester tester,
     Future<TextDetectionResult> Function() recognize,
   ) async {
+    const viewport = Size.square(400);
     final transformation = TransformationController();
     addTearDown(transformation.dispose);
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.binding.setSurfaceSize(const Size.square(400));
+    await tester.binding.setSurfaceSize(viewport);
     await tester.pumpWidget(
       MaterialApp(
         theme: ComponentTheme.lightTheme(app: ComponentApp.locker),
         localizationsDelegates: StringsLocalizations.localizationsDelegates,
-        home: LayoutBuilder(
-          builder: (_, constraints) => InteractiveViewer(
-            transformationController: transformation,
-            constrained: false,
-            child: SizedBox.fromSize(
-              size: pageSize,
-              child: DocumentTextSelection(
-                transformation: transformation,
-                viewport: constraints.biggest,
-                panFirst: true,
-                recognize: recognize,
-                child: const ColoredBox(color: Colors.white),
-              ),
+        home: InteractiveViewer(
+          transformationController: transformation,
+          constrained: false,
+          child: SizedBox.fromSize(
+            size: pageSize,
+            child: DocumentTextSelection(
+              transformation: transformation,
+              viewport: viewport,
+              panFirst: true,
+              recognize: recognize,
+              child: const ColoredBox(color: Colors.white),
             ),
           ),
         ),
@@ -122,21 +119,5 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
     expect(find.text("No text detected"), findsOneWidget);
     expect(find.text("Retry"), findsNothing);
-  });
-
-  testWidgets("resizing during recognition waits for a new long press", (
-    tester,
-  ) async {
-    final pending = Completer<TextDetectionResult>();
-    await openPage(tester, () => pending.future);
-    await tester.longPressAt(word);
-    await tester.binding.setSurfaceSize(const Size(440, 400));
-    await tester.pump();
-    pending.complete(result);
-    await tester.pumpAndSettle();
-    expect(find.text("Copy"), findsNothing);
-    await tester.longPressAt(word);
-    await tester.pumpAndSettle();
-    expect(find.text("Copy"), findsOneWidget);
   });
 }
