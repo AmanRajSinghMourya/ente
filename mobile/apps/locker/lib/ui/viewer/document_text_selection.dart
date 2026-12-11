@@ -4,6 +4,7 @@ import "package:ente_ui/ocr/text_detection.dart";
 import "package:ente_ui/ocr/text_overlay_widget.dart";
 import "package:ente_ui/utils/toast_util.dart";
 import "package:flutter/material.dart";
+import "package:locker/services/ocr/document_ocr.dart";
 import "package:logging/logging.dart";
 
 class DocumentTextSelection extends StatefulWidget {
@@ -43,6 +44,8 @@ class _DocumentTextSelectionState extends State<DocumentTextSelection> {
   final _selection = TextOverlayController();
   Future<TextDetectionResult>? _pending;
   TextDetectionResult? _result;
+  bool _needsNetwork = false;
+  Rect? _selectionView;
 
   @override
   void didUpdateWidget(DocumentTextSelection oldWidget) {
@@ -50,32 +53,38 @@ class _DocumentTextSelectionState extends State<DocumentTextSelection> {
     if (oldWidget.active && !widget.active) {
       _pending = null;
       _result = null;
+      _needsNetwork = false;
     }
   }
 
-  Future<void> _onLongPress(LongPressStartDetails details) async {
+  Future<void> _recognize([LongPressStartDetails? details]) async {
     if (_pending != null) return;
-    if (_result != null) {
-      if (_selection.isPointOnSelectableText(details.globalPosition)) {
+    final cached = _result;
+    final view = _visibleSceneRect();
+    if (cached != null && cached.blocks.isNotEmpty && _selectionView == view) {
+      if (details != null &&
+          _selection.isPointOnSelectableText(details.globalPosition)) {
         _selection.selectTextAtPosition(details.globalPosition);
       }
       return;
     }
     final viewportAtPress = widget.viewport;
     widget.onActivate?.call();
-    final pending = Future.sync(widget.recognize);
+    final pending = cached != null && cached.blocks.isNotEmpty
+        ? Future.value(cached)
+        : Future.sync(widget.recognize);
     setState(() {
+      _selectionView = view;
       _pending = pending;
+      _result = null;
+      _needsNetwork = false;
     });
     try {
       final result = await pending;
       if (!mounted || _pending != pending) return;
       setState(() => _result = result);
       if (ModalRoute.isCurrentOf(context) == false) return;
-      if (result.blocks.isEmpty) {
-        showShortToast(context, context.strings.ocrNoTextDetected);
-        return;
-      }
+      if (result.blocks.isEmpty || details == null) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted ||
             _result != result ||
@@ -96,7 +105,9 @@ class _DocumentTextSelectionState extends State<DocumentTextSelection> {
         error.runtimeType,
         stackTrace,
       );
-      if (ModalRoute.isCurrentOf(context) != false) {
+      if (isOcrModelNetworkError(error)) {
+        setState(() => _needsNetwork = true);
+      } else if (ModalRoute.isCurrentOf(context) != false) {
         showShortToast(
           context,
           context.strings.somethingWentWrongPleaseTryAgain,
@@ -123,12 +134,124 @@ class _DocumentTextSelectionState extends State<DocumentTextSelection> {
     );
   }
 
+  Widget _feedback() {
+    final strings = context.strings;
+    final card = Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _needsNetwork
+                  ? strings.ocrModelsNetworkRequiredError
+                  : strings.ocrNoTextDetected,
+              textAlign: TextAlign.center,
+            ),
+            if (_needsNetwork)
+              TextButton(onPressed: _recognize, child: Text(strings.retry)),
+          ],
+        ),
+      ),
+    );
+    return ListenableBuilder(
+      listenable: widget.transformation,
+      child: SizedBox(
+        width: widget.viewport.width,
+        child: Center(child: card),
+      ),
+      builder: (context, child) => LayoutBuilder(
+        builder: (_, constraints) {
+          final visible = _visibleSceneRect().intersect(
+            Offset.zero & constraints.biggest,
+          );
+          if (visible.isEmpty) return const SizedBox.shrink();
+          return Stack(
+            children: [
+              Positioned.fromRect(
+                rect: visible,
+                child: FittedBox(fit: BoxFit.scaleDown, child: child),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildOverlay(TextDetectionResult result, Size page) {
+    final view = _visibleSceneRect();
+    if (view != _selectionView) return const SizedBox.shrink();
+    final visible = view.intersect(Offset.zero & page);
+    if (visible.isEmpty) return const SizedBox.shrink();
+
+    final zoom = widget.transformation.value.getMaxScaleOnAxis();
+    final viewport = visible.size * zoom;
+    final image = applyBoxFit(
+      BoxFit.contain,
+      result.imageSize,
+      page,
+    ).destination;
+    final origin =
+        (page.center(Offset.zero) -
+            image.center(Offset.zero) -
+            visible.topLeft) *
+        zoom;
+    final scale = image.width / result.imageSize.width * zoom;
+    List<Offset> project(List<Offset> points) => [
+      for (final point in points) point * scale + origin,
+    ];
+    return Stack(
+      children: [
+        Positioned.fromRect(
+          rect: visible,
+          child: FittedBox(
+            fit: BoxFit.fill,
+            child: SizedBox.fromSize(
+              size: viewport,
+              child: TextOverlayWidget(
+                key: ValueKey((visible, zoom, page)),
+                imageSize: viewport,
+                textBlocks: [
+                  for (final block in result.blocks)
+                    TextBlock(
+                      text: block.text,
+                      confidence: block.confidence,
+                      points: project(block.points),
+                      characters: [
+                        for (final char in block.characters)
+                          CharacterBox(
+                            text: char.text,
+                            confidence: char.confidence,
+                            points: project(char.points),
+                          ),
+                      ],
+                    ),
+                ],
+                controller: _selection,
+                toolbarButtonTextStyle: TextStyles.body.copyWith(
+                  color: Colors.white,
+                ),
+                isImageZoomed: widget.panFirst || zoom > 1.01,
+                uiScale: 1,
+                uiOffset: Offset.zero,
+                onLongPressSelection: widget.onLongPressSelection,
+                onTextCopied: () =>
+                    showShortToast(context, context.strings.copiedToClipboard),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final result = _result;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onLongPressStart: _onLongPress,
+      onLongPressStart: _recognize,
       onTap: result == null ? null : _onTap,
       child: Stack(
         fit: StackFit.expand,
@@ -142,34 +265,16 @@ class _DocumentTextSelectionState extends State<DocumentTextSelection> {
                 ),
               ),
             ),
+          if (widget.active &&
+              (_needsNetwork || (result?.blocks.isEmpty ?? false)))
+            _feedback(),
           if (widget.active && result != null && result.blocks.isNotEmpty)
             ListenableBuilder(
               listenable: widget.transformation,
-              builder: (_, _) {
-                final scale = widget.transformation.value.getMaxScaleOnAxis();
-                return LayoutBuilder(
-                  builder: (context, constraints) => TextOverlayWidget(
-                    imageSize: result.imageSize,
-                    textBlocks: result.blocks,
-                    controller: _selection,
-                    toolbarButtonTextStyle: TextStyles.body.copyWith(
-                      color: Colors.white,
-                    ),
-                    isImageZoomed: scale > 1.01,
-                    scrollable: widget.panFirst,
-                    uiScale: scale,
-                    uiOffset: Offset.zero,
-                    visibleSceneRect: _visibleSceneRect().intersect(
-                      Offset.zero & constraints.biggest,
-                    ),
-                    onLongPressSelection: widget.onLongPressSelection,
-                    onTextCopied: () => showShortToast(
-                      context,
-                      context.strings.copiedToClipboard,
-                    ),
-                  ),
-                );
-              },
+              builder: (_, _) => LayoutBuilder(
+                builder: (_, constraints) =>
+                    _buildOverlay(result, constraints.biggest),
+              ),
             ),
         ],
       ),

@@ -6,6 +6,7 @@ import "package:ente_ui/ocr/text_detection.dart";
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:locker/src/rust/third_party/ente_frb_lib/ocr.dart";
 import "package:locker/ui/viewer/copy_recognized_text.dart";
 
 void main() {
@@ -64,13 +65,27 @@ void main() {
     ],
   );
 
-  testWidgets("copies both columns in reading order", (tester) async {
-    await startCopy(tester, () async => twoColumns);
-    await tester.pumpAndSettle();
-    expect(clipboardWrite?.arguments, {
-      "text": "Left one\nLeft two\nRight one\nRight two",
-    });
-  });
+  testWidgets(
+    "Retry copies both columns in reading order after a download fails",
+    (tester) async {
+      var online = false;
+      await startCopy(tester, () async {
+        if (!online) {
+          throw const RustOcrError.other(
+            message: "ocr model download failed: network: offline",
+          );
+        }
+        return twoColumns;
+      });
+      await tester.pumpAndSettle();
+      online = true;
+      await tester.tap(find.text("Retry"));
+      await tester.pumpAndSettle();
+      expect(clipboardWrite?.arguments, {
+        "text": "Left one\nLeft two\nRight one\nRight two",
+      });
+    },
+  );
 
   testWidgets("Back dismisses recognition without copying later", (
     tester,

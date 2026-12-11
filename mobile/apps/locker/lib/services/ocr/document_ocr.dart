@@ -17,19 +17,28 @@ import "package:path_provider/path_provider.dart";
 class DocumentOcr {
   DocumentOcr() {
     if (Platform.isAndroid) {
-      final state = WidgetsBinding.instance.lifecycleState;
-      if (state != null) _onLifecycleChanged(state);
-      _lifecycle = AppLifecycleListener(onStateChange: _onLifecycleChanged);
+      _viewers++;
+      _unloadTimer?.cancel();
+      _unloadTimer = null;
+      if (_lifecycle == null) {
+        final state = WidgetsBinding.instance.lifecycleState;
+        if (state != null) _onLifecycleChanged(state);
+        _lifecycle = AppLifecycleListener(onStateChange: _onLifecycleChanged);
+      }
     }
   }
 
   static final _logger = Logger("DocumentOcr");
-  AppLifecycleListener? _lifecycle;
+  static AppLifecycleListener? _lifecycle;
+  static Timer? _unloadTimer;
+  static Future<OcrEngine>? _engine;
+  static Future<void>? _unloading;
+  static int _viewers = 0;
+  static int _operations = 0;
+  static bool _preloadRequested = false;
+  static bool _backgrounded = false;
+
   Animation<double>? _openingAnimation;
-  Future<OcrEngine>? _engine;
-  int _operations = 0;
-  bool _preloadRequested = false;
-  bool _backgrounded = false;
   bool _closed = false;
 
   void preloadWhenOpened(Animation<double>? animation) {
@@ -49,8 +58,8 @@ class DocumentOcr {
     unawaited(_preloadModels());
   }
 
-  Future<void> _preloadModels() async {
-    if (!Platform.isAndroid || _closed) return;
+  static Future<void> _preloadModels() async {
+    if (_viewers == 0) return;
     _preloadRequested = true;
     if (_backgrounded) return;
     _operations++;
@@ -118,18 +127,27 @@ class DocumentOcr {
   }
 
   void dispose() {
+    if (_closed) return;
     _closed = true;
     _openingAnimation?.removeStatusListener(_onOpeningStatus);
-    _lifecycle?.dispose();
-    _releaseIfIdle();
+    if (!Platform.isAndroid) return;
+    _viewers--;
+    if (_viewers > 0) return;
+    _preloadRequested = false;
+    if (!_backgrounded) {
+      _unloadTimer = Timer(const Duration(seconds: 30), _releaseIfIdle);
+    } else {
+      _releaseIfIdle();
+    }
   }
 
-  void _onLifecycleChanged(AppLifecycleState state) {
+  static void _onLifecycleChanged(AppLifecycleState state) {
     switch (state) {
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:
         _backgrounded = true;
+        _unloadTimer?.cancel();
         _releaseIfIdle();
       case AppLifecycleState.resumed:
         _backgrounded = false;
@@ -139,13 +157,14 @@ class DocumentOcr {
     }
   }
 
-  Future<OcrEngine> _loadedEngine() =>
+  static Future<OcrEngine> _loadedEngine() =>
       _engine ??= _loadEngine().onError((Object error, StackTrace stackTrace) {
         _engine = null;
         Error.throwWithStackTrace(error, stackTrace);
       });
 
-  Future<OcrEngine> _loadEngine() async {
+  static Future<OcrEngine> _loadEngine() async {
+    await _unloading;
     final support = await getApplicationSupportDirectory();
     final engine = await OcrEngine.create(
       assetsDir: p.join(support.path, "assets"),
@@ -161,13 +180,40 @@ class DocumentOcr {
     return engine;
   }
 
-  void _releaseIfIdle() {
-    if ((!_closed && !_backgrounded) || _operations != 0) return;
+  static void _releaseIfIdle() {
+    if (_operations != 0 ||
+        (!_backgrounded &&
+            (_viewers > 0 || (_unloadTimer?.isActive ?? false)))) {
+      return;
+    }
     final pending = _engine;
     if (pending == null) return;
     _engine = null;
-    unawaited(pending.then<void>((engine) => engine.dispose()));
+    _unloading = pending
+        .then((engine) async {
+          try {
+            await engine.unloadModels();
+          } finally {
+            engine.dispose();
+          }
+        })
+        .catchError((Object error, StackTrace stackTrace) {
+          _logger.warning(
+            "Could not unload OCR models",
+            error.runtimeType,
+            stackTrace,
+          );
+        });
   }
+}
+
+bool isOcrModelNetworkError(Object? error) {
+  if (error is! RustOcrError_Other) return false;
+  final cause = error.message
+      .split("; range download fallback was used after:")
+      .first;
+  return cause.contains("ocr model download failed:") &&
+      (cause.contains("network:") || cause.contains("HTTP "));
 }
 
 TextDetectionResult _detectionFromRust(RustTextDetectionResult result) {

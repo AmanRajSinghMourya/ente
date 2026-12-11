@@ -73,8 +73,6 @@ class TextOverlayWidget extends StatefulWidget {
   final VoidCallback? onLongPressSelection;
   final TextOverlayController controller;
   final bool isImageZoomed;
-  final bool scrollable;
-  final Rect? visibleSceneRect;
   final double uiScale;
   final Offset uiOffset;
   final TextStyle toolbarButtonTextStyle;
@@ -85,8 +83,6 @@ class TextOverlayWidget extends StatefulWidget {
     required this.textBlocks,
     required this.controller,
     required this.isImageZoomed,
-    this.scrollable = false,
-    this.visibleSceneRect,
     required this.uiScale,
     required this.uiOffset,
     required this.toolbarButtonTextStyle,
@@ -156,7 +152,7 @@ class _TextOverlayWidgetState extends State<TextOverlayWidget> {
     return selectableBlockCount > 0;
   }
 
-  bool get _panFirst => widget.isImageZoomed || widget.scrollable;
+  bool get _isPanFirstWhileZoomed => widget.isImageZoomed;
 
   Map<int, TextSelection> _activeSelections = <int, TextSelection>{};
   _SelectionAnchor? _baseAnchor;
@@ -306,7 +302,7 @@ class _TextOverlayWidgetState extends State<TextOverlayWidget> {
       return;
     }
 
-    if (_panFirst) {
+    if (_isPanFirstWhileZoomed) {
       _clearPointerSelectionTracking();
       return;
     }
@@ -615,9 +611,7 @@ class _TextOverlayWidgetState extends State<TextOverlayWidget> {
       screenSize.width / _effectiveUiScale,
       screenSize.height / _effectiveUiScale,
     );
-    final Rect viewportSceneRect =
-        widget.visibleSceneRect ?? _viewportSceneRect(constraints.biggest);
-    if (viewportSceneRect.isEmpty) return null;
+    final Rect viewportSceneRect = _viewportSceneRect(constraints.biggest);
     final double sceneMargin = _toolbarViewportMargin / _effectiveUiScale;
     final double sceneSpacing =
         max(_toolbarMinVerticalSpacing, _handleVisualHeight + 12.0) /
@@ -707,7 +701,7 @@ class _TextOverlayWidgetState extends State<TextOverlayWidget> {
       return true;
     }
 
-    if (_panFirst) {
+    if (_isPanFirstWhileZoomed) {
       return false;
     }
 
@@ -2013,7 +2007,10 @@ class _TextOverlayWidgetState extends State<TextOverlayWidget> {
         final nextVisual = _blockVisuals[selectedIndices[i + 1]];
         if (nextVisual != null) {
           final nextRect = nextVisual.bounds;
-          buffer.write(textBlockSeparator(currentRect, nextRect));
+          final bool sameLine =
+              (nextRect.top - currentRect.top).abs() <
+              min(currentRect.height, nextRect.height) * 0.6;
+          buffer.write(sameLine ? ' ' : '\n');
         } else {
           buffer.write('\n');
         }

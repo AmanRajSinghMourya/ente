@@ -6,6 +6,7 @@ import "package:ente_ui/ocr/text_detection.dart";
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:locker/src/rust/third_party/ente_frb_lib/ocr.dart";
 import "package:locker/ui/viewer/document_text_selection.dart";
 
 void main() {
@@ -30,7 +31,7 @@ void main() {
 
   Future<TransformationController> openPage(
     WidgetTester tester,
-    Future<TextDetectionResult> recognition,
+    Future<TextDetectionResult> Function() recognize,
   ) async {
     final transformation = TransformationController();
     addTearDown(transformation.dispose);
@@ -50,7 +51,7 @@ void main() {
                 transformation: transformation,
                 viewport: constraints.biggest,
                 panFirst: true,
-                recognize: () => recognition,
+                recognize: recognize,
                 child: const ColoredBox(color: Colors.white),
               ),
             ),
@@ -73,7 +74,7 @@ void main() {
     addTearDown(
       () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
     );
-    final view = await openPage(tester, Future.value(result));
+    final view = await openPage(tester, () async => result);
     await tester.longPressAt(word);
     await tester.pumpAndSettle();
     await tester.tap(find.text("Copy"));
@@ -94,11 +95,40 @@ void main() {
     expect(clipboard, {"text": "beta"});
   });
 
+  testWidgets("retrying offline OCR keeps an empty result visible", (
+    tester,
+  ) async {
+    var online = false;
+    await openPage(tester, () async {
+      if (!online) {
+        throw const RustOcrError.other(
+          message:
+              "ocr model download failed: Failed to download detector: network: offline",
+        );
+      }
+      return const TextDetectionResult(imageSize: pageSize, blocks: []);
+    });
+    await tester.longPressAt(word);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        "Network connection required to download OCR models on first use",
+      ),
+      findsOneWidget,
+    );
+    online = true;
+    await tester.tap(find.text("Retry"));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 10));
+    expect(find.text("No text detected"), findsOneWidget);
+    expect(find.text("Retry"), findsNothing);
+  });
+
   testWidgets("resizing during recognition waits for a new long press", (
     tester,
   ) async {
     final pending = Completer<TextDetectionResult>();
-    await openPage(tester, pending.future);
+    await openPage(tester, () => pending.future);
     await tester.longPressAt(word);
     await tester.binding.setSurfaceSize(const Size(440, 400));
     await tester.pump();
