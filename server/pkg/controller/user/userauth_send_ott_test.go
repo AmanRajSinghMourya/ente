@@ -1,19 +1,24 @@
 package user
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/cryptotest"
 	"time"
 
 	"github.com/ente/museum/ente"
 	"github.com/ente/museum/internal/testutil"
 	discordCtrl "github.com/ente/museum/pkg/controller/discord"
+	"github.com/ente/museum/pkg/external/postmark"
 	"github.com/ente/museum/pkg/repo"
 	util "github.com/ente/museum/pkg/utils"
 	"github.com/ente/museum/pkg/utils/crypto"
@@ -377,6 +382,98 @@ func TestSendEmailOTTResendCooldown(t *testing.T) {
 		t.Fatalf("failed to age OTT: %v", err)
 	}
 	send("333333", 2)
+}
+
+type ottPostmarkTransport struct {
+	messages []postmark.Message
+}
+
+func (p *ottPostmarkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	defer req.Body.Close()
+	if err := req.Context().Err(); err != nil {
+		return nil, err
+	}
+	var messages []postmark.Message
+	if err := json.NewDecoder(req.Body).Decode(&messages); err != nil {
+		return nil, err
+	}
+	p.messages = append(p.messages, messages...)
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`[{"ErrorCode":0}]`))}, nil
+}
+
+func TestSendEmailOTTUsesPostmarkForThirdCode(t *testing.T) {
+	testutil.WithServerRoot(t)
+	db := testutil.RequireTestDB(t)
+	const email = "third-code@example.com"
+	emailHash, err := crypto.GetHash(email, testutil.HashingKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := db.Exec(`DELETE FROM otts WHERE email_hash = $1`, emailHash); err != nil {
+			t.Error(err)
+		}
+	})
+
+	transport := &ottPostmarkTransport{}
+	oldTransport := http.DefaultTransport
+	http.DefaultTransport = transport
+	t.Cleanup(func() { http.DefaultTransport = oldTransport })
+	for key, value := range map[string]string{
+		"postmark.server-token": "test-token",
+		"postmark.from":         "verify@example.com",
+		"smtp.host":             "",
+	} {
+		old := viper.GetString(key)
+		viper.Set(key, value)
+		t.Cleanup(func() { viper.Set(key, old) })
+	}
+
+	controller := &UserController{
+		UserRepo: &repo.UserRepository{
+			DB:                  db,
+			HashingKey:          testutil.HashingKey(),
+			SecretEncryptionKey: testutil.SecretEncryptionKey(),
+		},
+		UserAuthRepo:   &repo.UserAuthRepository{DB: db},
+		HashingKey:     testutil.HashingKey(),
+		OTTSendLimiter: NewOTTSendLimiter(),
+	}
+	cryptotest.SetGlobalRandom(t, 1)
+	for attempt := 1; attempt <= 3; attempt++ {
+		ctx := newSendOTTTestContext()
+		if attempt == 3 {
+			requestCtx, cancel := context.WithCancel(ctx.Request.Context())
+			ctx.Request = ctx.Request.WithContext(requestCtx)
+			cancel()
+		}
+		if err := controller.SendEmailOTT(ctx, email, ente.SignUpOTTPurpose, true); err != nil {
+			t.Fatalf("send %d: %v", attempt, err)
+		}
+		if attempt < 3 {
+			if len(transport.messages) != 0 {
+				t.Fatalf("unexpected Postmark message on send %d", attempt)
+			}
+			if _, err := db.Exec(`UPDATE otts SET creation_time = creation_time - $2 WHERE email_hash = $1`,
+				emailHash, (26 * time.Second).Microseconds()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if len(transport.messages) != 1 {
+		t.Fatalf("got %d Postmark messages, want one", len(transport.messages))
+	}
+	msg := transport.messages[0]
+	if msg.MessageStream != "outbound" || msg.To != email || msg.From != "verify@example.com" || msg.TrackLinks != "None" {
+		t.Fatal("wrong transactional stream, recipient, sender or tracking setting")
+	}
+	code := strings.TrimPrefix(msg.Subject, "Verification code: ")
+	if len(code) != 6 || !strings.Contains(msg.HTMLBody, "https://verify.ente.com/?ott="+code) {
+		t.Fatal("missing verification code in mobile email")
+	}
+	if err := controller.verifyEmailOtt(newSendOTTTestContext(), email, code); err != nil {
+		t.Fatalf("verify Postmark code: %v", err)
+	}
 }
 
 func TestRemoveExpiredOTTsKeepsCodesForADay(t *testing.T) {
