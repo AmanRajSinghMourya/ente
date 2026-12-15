@@ -1,4 +1,5 @@
 import { authPageConfig } from "@/auth-page-config";
+import { ExtensionPasskeyTab } from "@/components/ExtensionPasskeyTab";
 import { authLogout } from "@/services/logout";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/outfit";
@@ -6,7 +7,7 @@ import { CssBaseline } from "@mui/material";
 import { ThemeProvider } from "@mui/material/styles";
 import { AuthPageProvider } from "ente-accounts/components/auth/AuthPageProvider";
 import { savedLocalUser } from "ente-accounts/services/accounts-db";
-import { staticAppTitle } from "ente-base/app";
+import { isExtension, staticAppTitle } from "ente-base/app";
 import { CustomHead } from "ente-base/components/Head";
 import {
     LoadingIndicator,
@@ -25,6 +26,11 @@ import { logStartupBanner } from "ente-base/log-web";
 import { t } from "i18next";
 import type { AppProps } from "next/app";
 import React, { useCallback, useEffect, useMemo } from "react";
+
+const isPasskeyTab =
+    isExtension &&
+    typeof window != "undefined" &&
+    window.location.pathname == "/passkeys/finish.html";
 
 const App: React.FC<AppProps> = ({ Component, pageProps }) => {
     useSetupLogs();
@@ -59,7 +65,13 @@ const App: React.FC<AppProps> = ({ Component, pageProps }) => {
                     ) : (
                         <>
                             {isChangingRoute && <TranslucentLoadingOverlay />}
-                            <Component {...pageProps} />
+                            {isPasskeyTab ? (
+                                <ExtensionPasskeyTab>
+                                    <Component {...pageProps} />
+                                </ExtensionPasskeyTab>
+                            ) : (
+                                <Component {...pageProps} />
+                            )}
                         </>
                     )}
                 </AuthPageProvider>

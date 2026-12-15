@@ -4,10 +4,13 @@ import { EmptyState } from "@/components/EmptyState";
 import { GetAppPrompt } from "@/components/GetAppPrompt";
 import { masterKeyFromSession } from "@/services/account-keys";
 import type { Code } from "@/services/code";
+import { extensionMasterKey } from "@/services/extension";
 import { getAuthCodesAndTimeOffset } from "@/services/remote";
 import { Box, Stack, Typography } from "@mui/material";
 import { sessionExpiredDialogAttributes } from "ente-accounts/components/utils/dialog";
+import { savedPartialLocalUser } from "ente-accounts/services/accounts-db";
 import { stashRedirect } from "ente-accounts/services/redirect";
+import { isExtension } from "ente-base/app";
 import { LoadingIndicator } from "ente-base/components/loaders";
 import { useBaseContext } from "ente-base/context";
 import { isHTTP401Error } from "ente-base/http";
@@ -27,8 +30,18 @@ const Page: React.FC = () => {
 
     useEffect(() => {
         const fetchCodes = async () => {
-            const masterKey = await masterKeyFromSession();
+            const masterKey = await (isExtension
+                ? extensionMasterKey()
+                : masterKeyFromSession());
             if (!masterKey) {
+                if (isExtension) {
+                    void router.replace(
+                        savedPartialLocalUser()?.twoFactorSessionID
+                            ? "/two-factor/verify"
+                            : "/login",
+                    );
+                    return;
+                }
                 stashRedirect("/auth");
                 void router.push("/");
                 return;
