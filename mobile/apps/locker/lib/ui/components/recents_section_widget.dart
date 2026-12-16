@@ -36,6 +36,7 @@ class RecentsSectionWidget extends StatefulWidget {
 
 class _RecentsSectionWidgetState extends State<RecentsSectionWidget> {
   final _logger = Logger('RecentsSectionWidget');
+  late final _sheetFilters = ValueNotifier(_filters);
   final _selectedCollectionIds = <int>{};
   Set<int> _appliedCollectionIds = {};
   int _filtersComputationId = 0;
@@ -46,6 +47,12 @@ class _RecentsSectionWidgetState extends State<RecentsSectionWidget> {
   void initState() {
     super.initState();
     _showAllFiles();
+  }
+
+  @override
+  void dispose() {
+    _sheetFilters.dispose();
+    super.dispose();
   }
 
   @override
@@ -82,13 +89,18 @@ class _RecentsSectionWidgetState extends State<RecentsSectionWidget> {
     );
   }
 
+  _Filters get _filters => (
+    collections: _orderedCollections,
+    selectedIds: _selectedCollectionIds.toSet(),
+  );
+
   Widget? _buildFilterChipsRow() {
     if (_orderedCollections.isEmpty) {
       return null;
     }
 
     return _FilterChipsRow(
-      chips: _buildFilterChipModels(context, _orderedCollections),
+      chips: _buildFilterChipModels(context, _filters),
       onFilterIconTapped: () => _showFilterBottomSheet(context),
     );
   }
@@ -99,14 +111,11 @@ class _RecentsSectionWidgetState extends State<RecentsSectionWidget> {
     showBottomSheetComponent<void>(
       context: context,
       builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (context, setBottomSheetState) {
+        return ValueListenableBuilder(
+          valueListenable: _sheetFilters,
+          builder: (context, filters, _) {
             return _FilterBottomSheet(
-              chips: _buildFilterChipModels(
-                context,
-                _orderedCollections,
-                afterTap: () => setBottomSheetState(() {}),
-              ),
+              chips: _buildFilterChipModels(context, filters),
               onSeeAllCollections: () {
                 navigator.pop();
                 navigator.push(
@@ -115,10 +124,7 @@ class _RecentsSectionWidgetState extends State<RecentsSectionWidget> {
                   ),
                 );
               },
-              onClearAllFilters: () {
-                _clearAllFilters();
-                setBottomSheetState(() {});
-              },
+              onClearAllFilters: _clearAllFilters,
             );
           },
         );
@@ -128,21 +134,15 @@ class _RecentsSectionWidgetState extends State<RecentsSectionWidget> {
 
   List<_FilterChipViewModel> _buildFilterChipModels(
     BuildContext context,
-    List<Collection> collections, {
-    VoidCallback? afterTap,
-  }) {
-    return collections
+    _Filters filters,
+  ) {
+    return filters.collections
         .map(
           (collection) => _FilterChipViewModel(
             key: 'c_${collection.id}',
             label: _collectionLabel(context, collection),
-            isSelected: _appliedCollectionIds.contains(collection.id),
-            onTap: () async {
-              await _onCollectionSelected(collection.id);
-              if (context.mounted) {
-                afterTap?.call();
-              }
-            },
+            isSelected: filters.selectedIds.contains(collection.id),
+            onTap: () => _onCollectionSelected(collection.id),
           ),
         )
         .toList();
@@ -173,15 +173,17 @@ class _RecentsSectionWidgetState extends State<RecentsSectionWidget> {
     );
   }
 
-  Future<void> _onCollectionSelected(int collectionId) async {
+  void _onCollectionSelected(int collectionId) {
     if (!mounted || !widget.collections.any((c) => c.id == collectionId)) {
       return;
     }
     unawaited(HapticFeedback.lightImpact());
-    if (!_selectedCollectionIds.remove(collectionId)) {
-      _selectedCollectionIds.add(collectionId);
-    }
-    await _updateFilteredFiles();
+    setState(() {
+      if (!_selectedCollectionIds.remove(collectionId)) {
+        _selectedCollectionIds.add(collectionId);
+      }
+    });
+    unawaited(_updateFilteredFiles());
   }
 
   void _clearAllFilters() {
@@ -193,8 +195,15 @@ class _RecentsSectionWidgetState extends State<RecentsSectionWidget> {
     _updateFilteredFiles();
   }
 
+  void _refreshSheetFilters() {
+    if (mounted) {
+      _sheetFilters.value = _filters;
+    }
+  }
+
   Future<void> _updateFilteredFiles() async {
     final computationId = ++_filtersComputationId;
+    scheduleMicrotask(_refreshSheetFilters);
     if (_selectedCollectionIds.isEmpty) {
       setState(_showAllFiles);
       return;
@@ -206,9 +215,12 @@ class _RecentsSectionWidgetState extends State<RecentsSectionWidget> {
     } catch (error, stack) {
       _logger.warning('Failed to load collection membership', error, stack);
       if (mounted && computationId == _filtersComputationId) {
-        _selectedCollectionIds
-          ..clear()
-          ..addAll(_appliedCollectionIds);
+        setState(() {
+          _selectedCollectionIds
+            ..clear()
+            ..addAll(_appliedCollectionIds);
+        });
+        _refreshSheetFilters();
       }
       return;
     }
@@ -237,6 +249,7 @@ class _RecentsSectionWidgetState extends State<RecentsSectionWidget> {
             collection,
       ];
     });
+    _refreshSheetFilters();
     _notifyAfterFrame();
   }
 
@@ -263,6 +276,8 @@ class _RecentsSectionWidgetState extends State<RecentsSectionWidget> {
     return name;
   }
 }
+
+typedef _Filters = ({List<Collection> collections, Set<int> selectedIds});
 
 class _FilterChipViewModel {
   const _FilterChipViewModel({

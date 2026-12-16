@@ -1,0 +1,1 @@
+- Fixed an issue where the filter sheet could show a selected collection as unselected after Home refreshed.
