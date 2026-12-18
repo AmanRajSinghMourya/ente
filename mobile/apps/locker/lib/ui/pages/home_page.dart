@@ -588,7 +588,11 @@ class _HomePageState extends UploaderPageState<HomePage>
           _isLoading = false;
           _hasCompletedInitialLoad = hasCompletedFirstSync;
         });
-        if (isSearchActive) refreshSearch();
+        if (isSearchActive) {
+          refreshSearch();
+        } else {
+          _selectedFiles.retainSelection(_recentFiles);
+        }
         if (_recentFiles.isEmpty) {
           unawaited(_evaluateLegacyKit());
         }

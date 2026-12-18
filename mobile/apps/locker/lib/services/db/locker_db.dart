@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import "package:collection/collection.dart";
 import "package:ente_base/models/database.dart";
 import 'package:ente_crypto_api/ente_crypto_api.dart';
 import "package:ente_sharing/models/user.dart";
@@ -541,6 +542,31 @@ class LockerDB extends EnteBaseDatabase {
       (collectionIDs[fileID] ??= {}).add(row['collection_id'] as int);
     }
     return collectionIDs;
+  }
+
+  Future<Map<int, int>> getOwnedCollectionIDsForFiles(
+    List<int> fileIDs,
+    int userID,
+  ) async {
+    final result = <int, int>{};
+    for (final ids in fileIDs.slices(998)) {
+      final placeholders = List.filled(ids.length, '?').join(',');
+      final rows = await _db.rawQuery(
+        '''
+        SELECT cf.uploaded_file_id, MIN(c.id) AS collection_id
+        FROM $_collectionFilesTable cf
+        JOIN $_collectionsTable c ON c.id = cf.collection_id
+        WHERE c.owner_id = ? AND c.is_deleted = 0
+          AND cf.uploaded_file_id IN ($placeholders)
+        GROUP BY cf.uploaded_file_id
+      ''',
+        [userID, ...ids],
+      );
+      for (final row in rows) {
+        result[row['uploaded_file_id'] as int] = row['collection_id'] as int;
+      }
+    }
+    return result;
   }
 
   Future<List<Collection>> getCollectionsForFile(EnteFile file) async {

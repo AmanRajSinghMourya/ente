@@ -74,8 +74,15 @@ class TrashService {
     }
   }
 
-  Future<List<TrashFile>> getTrashFiles() async {
-    return await _db.getTrashFiles();
+  Future<List<TrashFile>> getTrashFiles({bool refresh = false}) async {
+    if (refresh) {
+      try {
+        await syncTrash();
+      } catch (e, s) {
+        _logger.warning("Showing cached Trash after sync failed", e, s);
+      }
+    }
+    return _db.getTrashFiles();
   }
 
   Future<bool> _setSyncTime(int time) async {

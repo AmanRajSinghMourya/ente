@@ -770,14 +770,7 @@ class _FileSelectionOverlayBarState extends State<FileSelectionOverlayBar> {
         : null;
 
     try {
-      for (final file in ownedFiles) {
-        final collections = await CollectionService.instance
-            .getCollectionsForFile(file);
-
-        if (collections.isNotEmpty) {
-          await CollectionService.instance.trashFile(file, collections.first);
-        }
-      }
+      await CollectionService.instance.trashFiles(ownedFiles);
 
       await dialog?.hide();
 

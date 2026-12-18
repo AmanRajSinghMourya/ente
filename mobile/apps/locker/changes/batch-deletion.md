@@ -1,0 +1,1 @@
+- Reduced the number of requests needed to delete multiple files or a collection and its contents.

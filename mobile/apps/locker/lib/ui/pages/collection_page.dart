@@ -168,6 +168,7 @@ class _CollectionPageState extends UploaderPageState<CollectionPage>
       refreshSearch();
     } else {
       setState(() => _filteredFiles = _files);
+      _selectedFiles.retainSelection(_files);
     }
   }
 
