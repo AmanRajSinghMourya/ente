@@ -735,7 +735,6 @@ class _FileSelectionOverlayBarState extends State<FileSelectionOverlayBar> {
         if (mounted) {
           widget.selectedFiles.clearAll();
         }
-        Bus.instance.fire(CollectionsUpdatedEvent('file_deleted'));
       },
     );
   }

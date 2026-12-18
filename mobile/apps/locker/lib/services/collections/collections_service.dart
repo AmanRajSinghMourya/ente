@@ -329,24 +329,29 @@ class CollectionService {
 
   Future<void> trashFiles(List<EnteFile> files) async {
     final userID = Configuration.instance.getUserID()!;
-    final ownedCollectionIDs = {
-      for (final collection in getActiveCollections())
-        if (collection.isOwner(userID)) collection.id,
-    };
-    final collectionIDsByFileID = await getCollectionIDsByFileID();
-    final requests = <TrashRequest>[];
-    for (final fileID in {for (final file in files) file.uploadedFileID!}) {
-      final collectionID = collectionIDsByFileID[fileID]?.firstWhereOrNull(
-        ownedCollectionIDs.contains,
-      );
-      if (collectionID == null) {
-        _logger.warning("Skipping file $fileID without an owned collection");
-        continue;
-      }
-      requests.add(TrashRequest(fileID, collectionID));
+    bool isActiveAndOwned(int collectionID) {
+      final collection = getFromCache(collectionID);
+      return collection != null &&
+          !collection.isDeleted &&
+          collection.isOwner(userID);
     }
+
+    final collectionIDs = await getCollectionIDsByFileID();
+    final requests = [
+      for (final file in files)
+        if (collectionIDs[file.uploadedFileID]?.firstWhereOrNull(
+              isActiveAndOwned,
+            )
+            case final collectionID?)
+          TrashRequest(file.uploadedFileID!, collectionID),
+    ];
     if (requests.isEmpty) {
       throw StateError("No files with an owned collection to trash");
+    }
+    if (requests.length < files.length) {
+      _logger.warning(
+        "Skipped ${files.length - requests.length} files without an owned collection",
+      );
     }
 
     try {
@@ -356,13 +361,14 @@ class CollectionService {
           for (final request in batch) request.fileID,
         ]);
       }
-      await TrashService.instance.syncTrash();
-      await sync();
-      Bus.instance.fire(UserDetailsRefreshEvent());
     } catch (e, s) {
       _logger.severe("Failed to trash files", e, s);
       rethrow;
     }
+    Bus.instance.fire(CollectionsUpdatedEvent('files_trashed'));
+    Bus.instance.fire(UserDetailsRefreshEvent());
+    sync().ignore();
+    TrashService.instance.syncTrash().ignore();
   }
 
   Future<void> rename(Collection collection, String newName) async {
@@ -496,11 +502,12 @@ class CollectionService {
     BuildContext? context,
     Collection collection, {
     bool keepFiles = true,
+    bool isBulkDelete = false,
   }) async {
     if (keepFiles) {
       await trashCollectionKeepingFiles(context, collection);
     } else {
-      await trashCollectionWithFiles(collection);
+      await trashCollectionWithFiles(collection, isBulkDelete: isBulkDelete);
     }
   }
 
@@ -528,11 +535,13 @@ class CollectionService {
     }
   }
 
-  Future<void> trashCollectionWithFiles(Collection collection) async {
+  Future<void> trashCollectionWithFiles(
+    Collection collection, {
+    bool isBulkDelete = false,
+  }) async {
     try {
       await _apiClient.trashCollection(collection);
-      await sync();
-      await TrashService.instance.syncTrash();
+      if (!isBulkDelete) await sync();
       Bus.instance.fire(UserDetailsRefreshEvent());
     } catch (e) {
       _logger.severe("Failed to trash collection with files: $e");

@@ -362,48 +362,32 @@ class LockerDB extends EnteBaseDatabase {
   }
 
   Future<void> deleteCollection(Collection collection) async {
-    final batch = _db.batch();
-
-    batch.delete(
-      _collectionsTable,
-      where: 'id = ?',
-      whereArgs: [collection.id],
-    );
-
-    batch.delete(
-      _collectionFilesTable,
-      where: 'collection_id = ?',
-      whereArgs: [collection.id],
-    );
-
-    batch.delete(
-      _syncTimesTable,
-      where: 'key = ?',
-      whereArgs: ['collection_sync_time_${collection.id}'],
-    );
-
-    final filesInCollection = await _db.query(
-      _collectionFilesTable,
-      where: 'collection_id = ?',
-      whereArgs: [collection.id],
-    );
-
-    for (final fileMap in filesInCollection) {
-      final uploadedFileId = fileMap['uploaded_file_id'] as int;
-      final otherCollections = await _db.query(
+    final batch = _db.batch()
+      ..delete(_collectionsTable, where: 'id = ?', whereArgs: [collection.id])
+      ..rawDelete(
+        '''
+        DELETE FROM $_filesTable
+        WHERE uploaded_file_id IN (
+          SELECT uploaded_file_id FROM $_collectionFilesTable
+          WHERE collection_id = ?
+        ) AND NOT EXISTS (
+          SELECT 1 FROM $_collectionFilesTable cf
+          WHERE cf.uploaded_file_id = $_filesTable.uploaded_file_id
+            AND cf.collection_id != ?
+        )
+      ''',
+        [collection.id, collection.id],
+      )
+      ..delete(
         _collectionFilesTable,
-        where: 'uploaded_file_id = ? AND collection_id != ?',
-        whereArgs: [uploadedFileId, collection.id],
+        where: 'collection_id = ?',
+        whereArgs: [collection.id],
+      )
+      ..delete(
+        _syncTimesTable,
+        where: 'key = ?',
+        whereArgs: ['collection_sync_time_${collection.id}'],
       );
-
-      if (otherCollections.isEmpty) {
-        batch.delete(
-          _filesTable,
-          where: 'uploaded_file_id = ?',
-          whereArgs: [uploadedFileId],
-        );
-      }
-    }
 
     await batch.commit();
     _collectionKeys.remove(collection.id);
@@ -442,54 +426,29 @@ class LockerDB extends EnteBaseDatabase {
     Collection collection,
     List<EnteFile> files,
   ) async {
-    final batch = _db.batch();
-
-    for (final file in files) {
-      batch.delete(
+    final fileIDs = files.map((file) => file.uploadedFileID!).join(',');
+    final batch = _db.batch()
+      ..delete(
         _collectionFilesTable,
-        where: 'collection_id = ? AND uploaded_file_id = ?',
-        whereArgs: [collection.id, file.uploadedFileID!],
-      );
-
-      final otherCollections = await _db.query(
-        _collectionFilesTable,
-        where: 'uploaded_file_id = ? AND collection_id != ?',
-        whereArgs: [file.uploadedFileID!, collection.id],
-      );
-
-      if (otherCollections.isEmpty) {
-        batch.delete(
-          _filesTable,
-          where: 'uploaded_file_id = ?',
-          whereArgs: [file.uploadedFileID!],
-        );
-      }
-    }
-
-    await batch.commit();
+        where: 'collection_id = ? AND uploaded_file_id IN ($fileIDs)',
+        whereArgs: [collection.id],
+      )
+      ..rawDelete('''
+        DELETE FROM $_filesTable
+        WHERE uploaded_file_id IN ($fileIDs) AND NOT EXISTS (
+          SELECT 1 FROM $_collectionFilesTable cf
+          WHERE cf.uploaded_file_id = $_filesTable.uploaded_file_id
+        )
+      ''');
+    await batch.commit(noResult: true);
   }
 
   Future<void> deleteFilesByUploadedFileIDs(List<int> uploadedFileIDs) async {
-    if (uploadedFileIDs.isEmpty) {
-      return;
-    }
-
-    final batch = _db.batch();
-
-    for (final uploadedFileID in uploadedFileIDs) {
-      batch.delete(
-        _collectionFilesTable,
-        where: 'uploaded_file_id = ?',
-        whereArgs: [uploadedFileID],
-      );
-      batch.delete(
-        _filesTable,
-        where: 'uploaded_file_id = ?',
-        whereArgs: [uploadedFileID],
-      );
-    }
-
-    await batch.commit();
+    final where = 'uploaded_file_id IN (${uploadedFileIDs.join(',')})';
+    final batch = _db.batch()
+      ..delete(_collectionFilesTable, where: where)
+      ..delete(_filesTable, where: where);
+    await batch.commit(noResult: true);
   }
 
   Future<int> getFileCount(Collection collection) async {

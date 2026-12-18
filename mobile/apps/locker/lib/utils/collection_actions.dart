@@ -187,12 +187,17 @@ class CollectionActions {
             context.mounted ? context : null,
             collection,
             keepFiles: keepFiles,
+            isBulkDelete: true,
           );
           deletedCount++;
         } catch (e, s) {
           _logger.severe("Failed to trash collection", e, s);
           errors.add(e);
         }
+      }
+
+      if (!keepFiles && nonEmptyCollections.isNotEmpty) {
+        await CollectionService.instance.sync();
       }
 
       await progressDialog?.hide();
