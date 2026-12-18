@@ -543,27 +543,6 @@ class LockerDB extends EnteBaseDatabase {
     return collectionIDs;
   }
 
-  Future<Map<int, int>> getOwnedCollectionIDsForFiles(
-    Set<int> fileIDs,
-    int userID,
-  ) async {
-    final rows = await _db.rawQuery(
-      '''
-      SELECT cf.uploaded_file_id, MIN(c.id) AS collection_id
-      FROM $_collectionFilesTable cf
-      JOIN $_collectionsTable c ON c.id = cf.collection_id
-      WHERE c.owner_id = ? AND c.is_deleted = 0
-        AND cf.uploaded_file_id IN (${fileIDs.join(',')})
-      GROUP BY cf.uploaded_file_id
-    ''',
-      [userID],
-    );
-    return {
-      for (final row in rows)
-        row['uploaded_file_id'] as int: row['collection_id'] as int,
-    };
-  }
-
   Future<List<Collection>> getCollectionsForFile(EnteFile file) async {
     final result = await _db.rawQuery(
       '''

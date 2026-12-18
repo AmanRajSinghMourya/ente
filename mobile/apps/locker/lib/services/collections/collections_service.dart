@@ -328,47 +328,39 @@ class CollectionService {
   }
 
   Future<void> trashFiles(List<EnteFile> files) async {
-    if (files.isEmpty) return;
-
     final userID = Configuration.instance.getUserID()!;
-    final fileIDs = <int>{};
-    for (final file in files) {
-      if (file.ownerID != userID || file.uploadedFileID == null) {
-        throw StateError("Cannot trash a file without an owned upload");
+    final ownedCollectionIDs = {
+      for (final collection in getActiveCollections())
+        if (collection.isOwner(userID)) collection.id,
+    };
+    final collectionIDsByFileID = await getCollectionIDsByFileID();
+    final requests = <TrashRequest>[];
+    for (final fileID in {for (final file in files) file.uploadedFileID!}) {
+      final collectionID = collectionIDsByFileID[fileID]?.firstWhereOrNull(
+        ownedCollectionIDs.contains,
+      );
+      if (collectionID == null) {
+        _logger.warning("Skipping file $fileID without an owned collection");
+        continue;
       }
-      fileIDs.add(file.uploadedFileID!);
+      requests.add(TrashRequest(fileID, collectionID));
     }
-
-    final collections = await _db.getOwnedCollectionIDsForFiles(
-      fileIDs,
-      userID,
-    );
-    if (collections.length != fileIDs.length) {
-      throw StateError("Missing owned collection for selected files");
+    if (requests.isEmpty) {
+      throw StateError("No files with an owned collection to trash");
     }
 
     try {
-      for (final batch in fileIDs.slices(1000)) {
-        await _apiClient.trash([
-          for (final id in batch) TrashRequest(id, collections[id]!),
+      for (final batch in requests.slices(1000)) {
+        await _apiClient.trash(batch);
+        await _db.deleteFilesByUploadedFileIDs([
+          for (final request in batch) request.fileID,
         ]);
-        await _db.deleteFilesByUploadedFileIDs(batch);
       }
-    } catch (_) {
-      await _refreshAfterTrash().catchError((Object error, StackTrace stack) {
-        _logger.warning("Failed to reconcile trash", error, stack);
-      });
-      rethrow;
-    }
-    await _refreshAfterTrash();
-  }
-
-  Future<void> _refreshAfterTrash() async {
-    Bus.instance.fire(UserDetailsRefreshEvent());
-    try {
-      await Future.wait([sync(), TrashService.instance.syncTrash()]);
-    } catch (_) {
-      Bus.instance.fire(CollectionsUpdatedEvent('trash_sync_failed'));
+      await TrashService.instance.syncTrash();
+      await sync();
+      Bus.instance.fire(UserDetailsRefreshEvent());
+    } catch (e, s) {
+      _logger.severe("Failed to trash files", e, s);
       rethrow;
     }
   }

@@ -66,7 +66,7 @@ class _TrashItem extends StatelessWidget {
   }
 
   Future<void> _openTrash(BuildContext context) async {
-    final trashFiles = await TrashService.instance.getTrashFiles(refresh: true);
+    final trashFiles = await TrashService.instance.getTrashFiles();
     if (!context.mounted) return;
     await routeToPage(context, TrashPage(trashFiles: trashFiles));
   }
