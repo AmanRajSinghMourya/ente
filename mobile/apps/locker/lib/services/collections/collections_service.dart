@@ -340,14 +340,13 @@ class CollectionService {
     }
 
     final collections = await _db.getOwnedCollectionIDsForFiles(
-      fileIDs.toList(),
+      fileIDs,
       userID,
     );
     if (collections.length != fileIDs.length) {
       throw StateError("Missing owned collection for selected files");
     }
 
-    var writesComplete = false;
     try {
       for (final batch in fileIDs.slices(1000)) {
         await _apiClient.trash([
@@ -355,16 +354,22 @@ class CollectionService {
         ]);
         await _db.deleteFilesByUploadedFileIDs(batch);
       }
-      writesComplete = true;
-    } finally {
-      Bus.instance.fire(UserDetailsRefreshEvent());
-      try {
-        await Future.wait([sync(), TrashService.instance.syncTrash()]);
-      } catch (error, stack) {
-        Bus.instance.fire(CollectionsUpdatedEvent('trash_sync_failed'));
-        if (writesComplete) rethrow;
+    } catch (_) {
+      await _refreshAfterTrash().catchError((Object error, StackTrace stack) {
         _logger.warning("Failed to reconcile trash", error, stack);
-      }
+      });
+      rethrow;
+    }
+    await _refreshAfterTrash();
+  }
+
+  Future<void> _refreshAfterTrash() async {
+    Bus.instance.fire(UserDetailsRefreshEvent());
+    try {
+      await Future.wait([sync(), TrashService.instance.syncTrash()]);
+    } catch (_) {
+      Bus.instance.fire(CollectionsUpdatedEvent('trash_sync_failed'));
+      rethrow;
     }
   }
 
