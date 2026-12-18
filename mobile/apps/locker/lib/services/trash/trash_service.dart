@@ -215,12 +215,13 @@ class TrashService {
       return;
     }
     final fileIDs = trashFiles
+        .where((trashFile) => trashFile.updateAt <= params["lastUpdatedAt"])
         .map((trashFile) => trashFile.uploadedFileID!)
         .toList();
 
     await _enteDio.post("/trash/empty", data: params);
 
-    await _db.clearTrashFilesTable();
+    await _db.deleteTrashFiles(fileIDs);
     await _db.deleteFilesByUploadedFileIDs(fileIDs);
     unawaited(syncTrash());
     _logger.info("Successfully emptied trash");

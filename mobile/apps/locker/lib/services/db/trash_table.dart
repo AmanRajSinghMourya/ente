@@ -48,10 +48,6 @@ extension TrashTable on LockerDB {
     }
     return files;
   }
-
-  Future<void> clearTrashFilesTable() async {
-    await database.delete(LockerDB.trashTable);
-  }
 }
 
 Future<Map<String, dynamic>> _trashFileToMap(
