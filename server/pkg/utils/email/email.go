@@ -2,6 +2,7 @@ package email
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/tls"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/ente/museum/ente"
+	"github.com/ente/museum/pkg/external/postmark"
 	"github.com/ente/stacktrace"
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/viper"
@@ -268,6 +270,39 @@ func sendWithClient(client *smtp.Client, auth smtp.Auth, from string, to []strin
 
 	err = client.Quit()
 	return stacktrace.Propagate(err, "")
+}
+
+func SendOTT(ctx context.Context, to, ott, templateName string, preferPostmark bool) error {
+	subject := fmt.Sprintf("Verification code: %s", ott)
+	body, err := getMailBody(templateName, map[string]any{"VerificationCode": ott})
+	if err != nil {
+		return stacktrace.Propagate(err, "")
+	}
+	token := strings.TrimSpace(viper.GetString("postmark.server-token"))
+	from := strings.TrimSpace(viper.GetString("postmark.from"))
+	if !preferPostmark || token == "" || from == "" {
+		return Send([]string{to}, "Ente", "verify@ente.com", subject, body, nil)
+	}
+	recipient, err := mail.ParseAddress(to)
+	if err != nil || recipient.Address != to {
+		return ente.ErrBadRequest
+	}
+	client := postmark.Client{ServerToken: token}
+	codes, err := client.SendBatch(context.WithoutCancel(ctx), []postmark.Message{{
+		From:          from,
+		To:            to,
+		Subject:       subject,
+		HTMLBody:      body,
+		MessageStream: "outbound",
+		TrackLinks:    "None",
+	}})
+	if err != nil {
+		return stacktrace.Propagate(err, "")
+	}
+	if codes[0] != 0 {
+		return stacktrace.NewError("Postmark rejected email with error code %d", codes[0])
+	}
+	return nil
 }
 
 func SendTemplatedEmail(to []string, fromName string, fromEmail string, subject string, templateName string, templateData map[string]interface{}, inlineImages []map[string]interface{}) error {

@@ -154,7 +154,9 @@ func (c *UserController) SendEmailOTT(context *gin.Context, email string, purpos
 		if err != nil {
 			return stacktrace.Propagate(err, "")
 		}
-		err = emailOTT(app, email, ott, purpose, mobile)
+		lastCode := len(otts) == OTTActiveCodeLimit-1
+		templateName := ottTemplate(app, purpose, mobile)
+		err = emailUtil.SendOTT(context.Request.Context(), email, ott, templateName, lastCode)
 		if err != nil {
 			var opErr *net.OpError
 			if errors.As(err, &opErr) && opErr.Op == "dial" && !slices.Contains(otts, ott) {
@@ -595,26 +597,14 @@ func (c *UserController) finishTokenRevocation(tokens []repo.RevokedToken, err e
 	return nil
 }
 
-func emailOTT(app ente.App, to string, ott string, purpose string, mobile bool) error {
-	var templateName string
+func ottTemplate(app ente.App, purpose string, mobile bool) string {
 	if purpose == ente.ChangeEmailOTTPurpose {
-		templateName = ente.ChangeEmailOTTTemplate
-	} else {
-		if mobile && app == ente.Photos {
-			templateName = ente.OTTMobileTemplate
-		} else {
-			templateName = ente.OTTTemplate
-		}
+		return ente.ChangeEmailOTTTemplate
 	}
-	subject := fmt.Sprintf("Verification code: %s", ott)
-	err := emailUtil.SendTemplatedEmail([]string{to}, "Ente", "verify@ente.com",
-		subject, templateName, map[string]interface{}{
-			"VerificationCode": ott,
-		}, nil)
-	if err != nil {
-		return stacktrace.Propagate(err, "")
+	if mobile && app == ente.Photos {
+		return ente.OTTMobileTemplate
 	}
-	return nil
+	return ente.OTTTemplate
 }
 
 func (c *UserController) onVerificationSuccess(context *gin.Context, email string, source *string, srpAuth *ente.SRPAuthEntity) (ente.EmailAuthorizationResponse, error) {
