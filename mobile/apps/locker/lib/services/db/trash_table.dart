@@ -49,16 +49,14 @@ extension TrashTable on LockerDB {
     return files;
   }
 
-  Future<List<int>> getTrashFileIDs() async {
+  Future<List<int>> getTrashFileIDs({required int updatedUntil}) async {
     final rows = await database.query(
       LockerDB.trashTable,
       columns: ['uploaded_file_id'],
+      where: 'update_at <= ?',
+      whereArgs: [updatedUntil],
     );
     return rows.map((row) => row['uploaded_file_id'] as int).toList();
-  }
-
-  Future<void> clearTrashFilesTable() async {
-    await database.delete(LockerDB.trashTable);
   }
 }
 

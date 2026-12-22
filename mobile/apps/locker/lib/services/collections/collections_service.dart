@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
+import "package:collection/collection.dart";
 import "package:ente_accounts/services/user_service.dart";
 import 'package:ente_events/event_bus.dart';
 import 'package:ente_events/models/signed_in_event.dart';
@@ -327,26 +328,48 @@ class CollectionService {
     }
   }
 
-  Future<void> trashFile(
-    EnteFile file,
-    Collection collection, {
-    bool runSync = true,
-  }) async {
+  Future<void> trashFiles(List<EnteFile> files) async {
+    final userID = Configuration.instance.getUserID()!;
+    bool isActiveAndOwned(int collectionID) {
+      final collection = getFromCache(collectionID);
+      return collection != null &&
+          !collection.isDeleted &&
+          collection.isOwner(userID);
+    }
+
+    final collectionIDs = await getCollectionIDsByFileID();
+    final requests = [
+      for (final file in files)
+        if (collectionIDs[file.uploadedFileID]?.firstWhereOrNull(
+              isActiveAndOwned,
+            )
+            case final collectionID?)
+          TrashRequest(file.uploadedFileID!, collectionID),
+    ];
+    if (requests.isEmpty) {
+      throw StateError("No files with an owned collection to trash");
+    }
+    if (requests.length < files.length) {
+      _logger.warning(
+        "Skipped ${files.length - requests.length} files without an owned collection",
+      );
+    }
+
     try {
-      final List<TrashRequest> requests = [];
-      requests.add(TrashRequest(file.uploadedFileID!, collection.id));
-      await _apiClient.trash(requests);
-
-      await _db.deleteFilesFromCollection(collection, [file]);
-
-      if (runSync) {
-        await TrashService.instance.syncTrash();
-        await sync();
-        Bus.instance.fire(UserDetailsRefreshEvent());
+      for (final batch in requests.slices(1000)) {
+        await _apiClient.trash(batch);
+        await _db.deleteFilesByUploadedFileIDs([
+          for (final request in batch) request.fileID,
+        ]);
       }
-    } catch (e) {
-      _logger.severe("Failed to remove file from collections: $e");
+    } catch (e, s) {
+      _logger.severe("Failed to trash files", e, s);
       rethrow;
+    } finally {
+      Bus.instance.fire(CollectionsUpdatedEvent('files_trashed'));
+      Bus.instance.fire(UserDetailsRefreshEvent());
+      sync().ignore();
+      TrashService.instance.syncTrash().ignore();
     }
   }
 
@@ -497,11 +520,12 @@ class CollectionService {
     BuildContext? context,
     Collection collection, {
     bool keepFiles = true,
+    bool isBulkDelete = false,
   }) async {
     if (keepFiles) {
       await trashCollectionKeepingFiles(context, collection);
     } else {
-      await trashCollectionWithFiles(collection);
+      await trashCollectionWithFiles(collection, isBulkDelete: isBulkDelete);
     }
   }
 
@@ -529,23 +553,18 @@ class CollectionService {
     }
   }
 
-  Future<void> trashCollectionWithFiles(Collection collection) async {
+  Future<void> trashCollectionWithFiles(
+    Collection collection, {
+    bool isBulkDelete = false,
+  }) async {
     try {
       final files = await _db.getFilesInCollection(collection);
-
-      if (files.isNotEmpty) {
-        for (final file in files) {
-          final fileCollections = await getCollectionsForFile(file);
-          for (final fileCollection in fileCollections) {
-            await trashFile(file, fileCollection, runSync: false);
-          }
-        }
-      }
-
       await _apiClient.trashCollection(collection);
-
-      await sync();
-      await TrashService.instance.syncTrash();
+      await _db.deleteFilesByUploadedFileIDs([
+        for (final file in files)
+          if (file.ownerID == collection.owner.id) file.uploadedFileID!,
+      ]);
+      if (!isBulkDelete) await sync();
       Bus.instance.fire(UserDetailsRefreshEvent());
     } catch (e) {
       _logger.severe("Failed to trash collection with files: $e");

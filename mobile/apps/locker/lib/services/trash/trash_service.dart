@@ -211,8 +211,9 @@ class TrashService {
 
   Future<void> emptyTrash() async {
     final params = <String, dynamic>{};
-    params["lastUpdatedAt"] = _getSyncTime();
-    final fileIDs = await _db.getTrashFileIDs();
+    final lastUpdatedAt = _getSyncTime();
+    params["lastUpdatedAt"] = lastUpdatedAt;
+    final fileIDs = await _db.getTrashFileIDs(updatedUntil: lastUpdatedAt);
     if (fileIDs.isEmpty) {
       _logger.info("Skipping empty trash because local trash is empty");
       return;
@@ -220,7 +221,7 @@ class TrashService {
 
     await _enteDio.post("/trash/empty", data: params);
 
-    await _db.clearTrashFilesTable();
+    await _db.deleteTrashFiles(fileIDs);
     await _db.deleteFilesByUploadedFileIDs(fileIDs);
     unawaited(syncTrash());
     _logger.info("Successfully emptied trash");

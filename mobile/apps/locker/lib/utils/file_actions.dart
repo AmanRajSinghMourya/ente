@@ -290,11 +290,7 @@ class FileActions {
         : null;
 
     try {
-      final collections = await CollectionService.instance
-          .getCollectionsForFile(file);
-      if (collections.isNotEmpty) {
-        await CollectionService.instance.trashFile(file, collections.first);
-      }
+      await CollectionService.instance.trashFiles([file]);
 
       await dialog?.hide();
 

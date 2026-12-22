@@ -40,6 +40,10 @@ class _TrashPageState extends State<TrashPage> {
     _trashUpdateSubscription = Bus.instance
         .on<CollectionsUpdatedEvent>()
         .listen((_) => _refreshTrashFiles());
+    TrashService.instance
+        .syncTrash()
+        .then((_) => _refreshTrashFiles())
+        .ignore();
   }
 
   @override
