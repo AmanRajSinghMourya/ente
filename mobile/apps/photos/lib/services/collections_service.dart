@@ -169,9 +169,21 @@ class CollectionsService {
     _pendingShareRequests.value = List.unmodifiable(requests);
   }
 
-  void removePendingShareRequest(int collectionID) {
-    _pendingShareRequests.value = List.unmodifiable(
-      _pendingShareRequests.value.where((r) => r.collectionID != collectionID),
+  Future<void> respondToCollectionShareRequest(
+    PendingShareRequest request, {
+    required bool accept,
+    required bool autoAcceptFuture,
+  }) async {
+    await collectionShareGateway.respondToCollectionShareRequest(
+      inviterUserID: request.inviter.id,
+      collectionID: request.collectionID,
+      accept: accept,
+      autoAcceptFuture: autoAcceptFuture,
+    );
+    replacePendingShareRequests(
+      _pendingShareRequests.value.where(
+        (r) => r.collectionID != request.collectionID,
+      ),
     );
   }
 

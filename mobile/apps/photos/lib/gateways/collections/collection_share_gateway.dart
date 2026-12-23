@@ -74,6 +74,24 @@ class CollectionShareGateway {
     return sharees;
   }
 
+  Future<void> respondToCollectionShareRequest({
+    required int inviterUserID,
+    required int collectionID,
+    required bool accept,
+    required bool autoAcceptFuture,
+  }) async {
+    await _enteDio.post(
+      accept
+          ? "/collections/share-requests/accept"
+          : "/collections/share-requests/decline",
+      data: {
+        "inviterUserID": inviterUserID,
+        "collectionIDs": [collectionID],
+        if (accept) "autoAcceptFuture": autoAcceptFuture,
+      },
+    );
+  }
+
   Future<List<User>> unshare({
     required int collectionID,
     required String email,
