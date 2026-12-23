@@ -41,6 +41,36 @@ void main() {
     CollectionsService.instance.clearCache();
   });
 
+  test('pending shares skip active albums and keep re-invitations', () {
+    final service = CollectionsService.instance;
+    final active = _collection(id: 1, ownerId: _otherOwnerId);
+    final removed = _collection(id: 2, ownerId: _otherOwnerId, isDeleted: true);
+    service.collectionIDToCollections[active.id] = active;
+    service.collectionIDToCollections[removed.id] = removed;
+
+    final invitations = service.pendingShareRequestsFromSync([
+      _invitation(active.id),
+      _invitation(removed.id),
+      <String, dynamic>{},
+      _invitation(3),
+    ]).toList();
+
+    expect(invitations.map((r) => r.albumName), ['Album 2', 'Album 3']);
+    expect(service.getActiveCollections(), [active]);
+    expect(service.getCollectionByID(removed.id), removed);
+    expect(service.getCollectionByID(3), isNull);
+  });
+
+  test('shared Favorites use the owner name and keep the admin as inviter', () {
+    final request = CollectionsService.instance.pendingShareRequestsFromSync([
+      {..._invitation(4), 'type': 'favorites'},
+    ]).single;
+
+    expect(request.albumName, "owner's favorites");
+    expect(request.inviter.id, 3);
+    expect(request.inviter.email, 'admin@example.com');
+  });
+
   test(
     'archivedOrHiddenCollectionIds and hidden helpers exclude deleted collections',
     () async {
@@ -171,6 +201,16 @@ void main() {
 
 const _ownerId = 1;
 const _otherOwnerId = 2;
+
+Map<String, dynamic> _invitation(int id) => {
+  'id': id,
+  'type': 'album',
+  'name': 'Album $id',
+  'owner': {'id': _otherOwnerId, 'email': 'owner@example.com'},
+  'invitedBy': {'id': 3, 'email': 'admin@example.com'},
+  'attributes': <String, dynamic>{},
+  'updationTime': 10,
+};
 
 Collection _collection({
   required int id,

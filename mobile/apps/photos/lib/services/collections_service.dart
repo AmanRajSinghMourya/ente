@@ -100,7 +100,6 @@ class CollectionsService {
   final _pendingShareRequests = ValueNotifier<List<PendingShareRequest>>(
     const [],
   );
-  int _shareRequestGeneration = 0;
 
   final _cachedPublicAlbumToken = <int, String>{};
   final _cachedPublicAlbumJWT = <int, String>{};
@@ -165,25 +164,18 @@ class CollectionsService {
   ValueListenable<List<PendingShareRequest>> get pendingShareRequests =>
       _pendingShareRequests;
 
-  int beginShareRequestRefresh() => ++_shareRequestGeneration;
-
-  void replacePendingShareRequests(
-    int generation,
-    Iterable<PendingShareRequest>? requests,
-  ) {
-    if (generation != _shareRequestGeneration || requests == null) return;
+  void replacePendingShareRequests(Iterable<PendingShareRequest>? requests) {
+    if (requests == null) return;
     _pendingShareRequests.value = List.unmodifiable(requests);
   }
 
   void removePendingShareRequest(int collectionID) {
-    _shareRequestGeneration++;
     _pendingShareRequests.value = List.unmodifiable(
       _pendingShareRequests.value.where((r) => r.collectionID != collectionID),
     );
   }
 
   void clearPendingShareRequests() {
-    _shareRequestGeneration++;
     _pendingShareRequests.value = const [];
   }
 
@@ -195,7 +187,7 @@ class CollectionsService {
 
     _logger.info("[COLLECTIONS] Starting sync");
 
-    final fetchedCollections = await _fetchCollections(
+    final (fetchedCollections, pendingShares) = await _fetchCollections(
       lastCollectionUpdationTime,
     );
     _logger.info(
@@ -206,6 +198,7 @@ class CollectionsService {
     if (fetchedCollections.isEmpty) {
       await _encryptOldNames();
       await _ensureUncategorizedCollectionExists();
+      _applyPendingShares(pendingShares);
       return;
     }
     final updatedCollections = <Collection>[];
@@ -266,6 +259,48 @@ class CollectionsService {
 
     await _encryptOldNames();
     await _ensureUncategorizedCollectionExists();
+    _applyPendingShares(pendingShares);
+  }
+
+  void _applyPendingShares(List<dynamic>? shares) {
+    if (shares == null) return;
+    replacePendingShareRequests(pendingShareRequestsFromSync(shares));
+  }
+
+  Iterable<PendingShareRequest> pendingShareRequestsFromSync(
+    List<dynamic> shares,
+  ) sync* {
+    for (final share in shares) {
+      try {
+        final album = Collection.fromMap(share);
+        if (getCollectionByID(album.id)?.isDeleted == false) continue;
+
+        yield (
+          inviter: User.fromMap(share["invitedBy"]),
+          collectionID: album.id,
+          albumName: _pendingAlbumName(album),
+        );
+      } catch (e, s) {
+        _logger.warning("Failed to read pending album invitation", e, s);
+      }
+    }
+  }
+
+  String _pendingAlbumName(Collection album) {
+    if (album.encryptedName?.isNotEmpty ?? false) {
+      final key = openCollectionKey(
+        session: authenticatedSession(),
+        stored: StoredCollectionKey(
+          collectionId: album.id,
+          ownerId: album.owner.id,
+          encryptedKey: album.encryptedKey,
+          pqEncryptedKey: album.pqEncryptedKey,
+          pqWrappedEncryptedKey: album.pqWrappedEncryptedKey,
+        ),
+      );
+      album.setName(_decryptCollectionNameWithKey(album, key));
+    }
+    return album.displayName;
   }
 
   Future<void> _encryptOldNames() async {
@@ -1730,16 +1765,21 @@ class CollectionsService {
     }
   }
 
-  Future<List<Collection>> _fetchCollections(int sinceTime) async {
+  Future<(List<Collection>, List<dynamic>?)> _fetchCollections(
+    int sinceTime,
+  ) async {
     try {
       final current = authenticatedSession();
       final session = await authenticatedSessionWithPqKey().onError((e, s) {
         _logger.warning("Failed to get the PQ key", e, s);
         return current;
       });
+      final foreground = AppLifecycleService.instance.isForeground;
+      final includePendingShares = foreground && flagService.internalUser;
       final response = await collectionsGateway.getAll(
         sinceTime: sinceTime,
-        source: AppLifecycleService.instance.isForeground ? "fg" : "bg",
+        source: foreground ? "fg" : "bg",
+        includePendingShares: includePendingShares,
         pq: acceptsPq(session: session),
       );
       final List<Collection> collections = [];
@@ -1750,7 +1790,11 @@ class CollectionsService {
         );
         collections.add(collection);
       }
-      return collections;
+      final pendingShares = response["pendingShares"];
+      return (
+        collections,
+        includePendingShares && pendingShares is List ? pendingShares : null,
+      );
     } catch (e, s) {
       _logger.warning("Failed to fetch collections", e, s);
       if (e is DioException && e.response?.statusCode == 401) {

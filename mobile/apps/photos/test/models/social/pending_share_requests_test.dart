@@ -14,51 +14,35 @@ void main() {
 
     tearDown(service.clearPendingShareRequests);
 
-    void refresh(List<PendingShareRequest>? snapshot) {
-      service.replacePendingShareRequests(
-        service.beginShareRequestRefresh(),
-        snapshot,
-      );
-    }
-
     test("an omitted snapshot keeps requests and an empty one clears them", () {
-      refresh([camping]);
-      refresh(null);
+      service.replacePendingShareRequests([camping]);
+      service.replacePendingShareRequests(null);
       expect(requests.value, [camping]);
 
-      refresh([]);
+      service.replacePendingShareRequests([]);
       expect(requests.value, isEmpty);
     });
 
-    test(
-      "a newer snapshot replaces the list and wins over a late response",
-      () {
-        refresh([camping]);
-        final earlier = service.beginShareRequestRefresh();
-        refresh([hiking]);
-        service.replacePendingShareRequests(earlier, [camping]);
-        expect(requests.value, [hiking]);
-      },
-    );
+    test("a refresh replaces the entire invitation list", () {
+      service.replacePendingShareRequests([camping]);
+      service.replacePendingShareRequests([hiking]);
+      expect(requests.value, [hiking]);
+    });
 
     test("answering one album keeps the other from the same inviter", () {
-      refresh([camping, hiking]);
+      service.replacePendingShareRequests([camping, hiking]);
       expect(requests.value, [camping, hiking]);
 
-      final earlier = service.beginShareRequestRefresh();
       service.removePendingShareRequest(camping.collectionID);
-      service.replacePendingShareRequests(earlier, [camping, hiking]);
       expect(requests.value, [hiking]);
 
-      refresh([camping, hiking]);
+      service.replacePendingShareRequests([camping, hiking]);
       expect(requests.value, [camping, hiking]);
     });
 
-    test("logout clears requests and ignores a late response", () {
-      refresh([camping]);
-      final earlier = service.beginShareRequestRefresh();
+    test("logout clears requests", () {
+      service.replacePendingShareRequests([camping]);
       service.clearPendingShareRequests();
-      service.replacePendingShareRequests(earlier, [hiking]);
       expect(requests.value, isEmpty);
     });
   });
