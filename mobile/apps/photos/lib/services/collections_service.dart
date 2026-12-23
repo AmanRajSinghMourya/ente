@@ -64,6 +64,12 @@ String? _resolvePublicAlbumAccessToken(Uri uri) {
   return uri.pathSegments.firstWhereOrNull((segment) => segment.isNotEmpty);
 }
 
+typedef PendingShareRequest = ({
+  User inviter,
+  int collectionID,
+  String albumName,
+});
+
 class CollectionsService {
   static const _collectionSyncTimeKeyPrefix = "collection_sync_time_";
   static const _collectionsSyncTimeKey = "collections_sync_time_x";
@@ -90,6 +96,11 @@ class CollectionsService {
   Future<Map<int, int>>? _collectionIDToNewestFileTime;
   final Map<String, EnteFile> _coverCache = <String, EnteFile>{};
   final Map<int, int> _countCache = <int, int>{};
+
+  final _pendingShareRequests = ValueNotifier<List<PendingShareRequest>>(
+    const [],
+  );
+  int _shareRequestGeneration = 0;
 
   final _cachedPublicAlbumToken = <int, String>{};
   final _cachedPublicAlbumJWT = <int, String>{};
@@ -150,6 +161,31 @@ class CollectionsService {
       _collectionIDToCollections;
 
   FilesDB get filesDB => _filesDB;
+
+  ValueListenable<List<PendingShareRequest>> get pendingShareRequests =>
+      _pendingShareRequests;
+
+  int beginShareRequestRefresh() => ++_shareRequestGeneration;
+
+  void replacePendingShareRequests(
+    int generation,
+    Iterable<PendingShareRequest>? requests,
+  ) {
+    if (generation != _shareRequestGeneration || requests == null) return;
+    _pendingShareRequests.value = List.unmodifiable(requests);
+  }
+
+  void removePendingShareRequest(int collectionID) {
+    _shareRequestGeneration++;
+    _pendingShareRequests.value = List.unmodifiable(
+      _pendingShareRequests.value.where((r) => r.collectionID != collectionID),
+    );
+  }
+
+  void clearPendingShareRequests() {
+    _shareRequestGeneration++;
+    _pendingShareRequests.value = const [];
+  }
 
   Future<void> sync() async {
     _logger.info("Syncing collections");
