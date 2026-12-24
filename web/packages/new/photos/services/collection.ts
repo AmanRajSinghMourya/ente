@@ -38,6 +38,7 @@ import {
     createPhotobookImportLink as importPhotobook,
     lockCollectionKey,
     openCollectionKey,
+    respondToCollectionShareRequest as respondToShareRequest,
     sealCollectionKey,
     type Session,
 } from "ente-photos-wasm";
@@ -1488,16 +1489,12 @@ export const respondToCollectionShareRequest = async (
     decision: "accept" | "decline",
     autoAcceptFuture = false,
 ) =>
-    ensureOk(
-        await fetch(await apiURL(`/collections/share-requests/${decision}`), {
-            method: "POST",
-            headers: await authenticatedRequestHeaders(),
-            body: JSON.stringify({
-                inviterUserID: share.invitedBy.id,
-                collectionIDs: [share.collectionID],
-                ...(decision === "accept" && { autoAcceptFuture }),
-            }),
-        }),
+    respondToShareRequest(
+        collectionSession(),
+        share.invitedBy.id,
+        share.collectionID,
+        decision,
+        autoAcceptFuture,
     );
 
 export const unshareCollection = async (collectionID: number, email: string) =>

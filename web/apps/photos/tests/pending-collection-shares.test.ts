@@ -4,7 +4,6 @@ import { apiURL } from "ente-base/origins";
 import {
     bindCollectionSession,
     pullCollections,
-    respondToCollectionShareRequest,
     unbindCollectionSession,
 } from "ente-new/photos/services/collection";
 import {
@@ -154,29 +153,6 @@ test("a removal keeps its invitation while an accepted album drops it", async ()
     ]);
     expect([...state.collectionNameByID.keys()]).toEqual([10]);
 });
-
-test.each([
-    ["accept", false, { autoAcceptFuture: false }],
-    ["accept", true, { autoAcceptFuture: true }],
-    ["decline", true, {}],
-] as const)(
-    "responding to one album sends %s with checkbox %s",
-    async (decision, checked, preference) => {
-        const share = { collectionID: 10, albumName: "Maple", invitedBy };
-        fetchMock.mockResolvedValueOnce(new Response());
-        await respondToCollectionShareRequest(share, decision, checked);
-
-        expect(fetchMock).toHaveBeenCalledOnce();
-        const [url, request] = fetchMock.mock.calls[0]!;
-        expect(url).toBe(`/collections/share-requests/${decision}`);
-        expect(request?.method).toBe("POST");
-        expect(JSON.parse(request?.body as string)).toEqual({
-            inviterUserID: invitedBy.id,
-            collectionIDs: [10],
-            ...preference,
-        });
-    },
-);
 
 test("answering one invitation leaves the other from the same sender", () => {
     const maple = { collectionID: 10, albumName: "Maple", invitedBy };

@@ -229,3 +229,30 @@ pub async fn review_pending_files(
     )
     .await?)
 }
+
+#[cfg(feature = "collections-review")]
+#[wasm_bindgen(js_name = collectionsRespondToShareRequest)]
+pub async fn respond_to_collection_share_request(
+    session: &Session,
+    inviter_user_id: i64,
+    collection_id: i64,
+    accept: bool,
+    auto_accept_future: bool,
+) -> Result<(), Error> {
+    use ente_collections::client::ShareDecision;
+
+    let decision = if accept {
+        ShareDecision::Accept { auto_accept_future }
+    } else {
+        ShareDecision::Decline
+    };
+    Ok(
+        ente_collections::client::respond_to_collection_share_request(
+            session.inner(),
+            inviter_user_id,
+            collection_id,
+            decision,
+        )
+        .await?,
+    )
+}
