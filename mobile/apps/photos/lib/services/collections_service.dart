@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
 import 'package:ente_crypto/ente_crypto.dart';
+import "package:ente_frb/session.dart" show Session;
 import 'package:ente_pure_utils/ente_pure_utils.dart';
 import "package:ente_strings/ente_strings.dart";
 import "package:fast_base58/fast_base58.dart";
@@ -50,6 +51,7 @@ import 'package:photos/services/sync/local_sync_service.dart';
 import 'package:photos/services/sync/remote_sync_service.dart';
 import "package:photos/settings/local_settings.dart";
 import "package:photos/src/rust/api/photobook_api.dart";
+import "package:photos/src/rust/api/share_api.dart" as rust;
 import "package:photos/src/rust/third_party/ente_frb_lib/collections.dart";
 import "package:photos/src/rust/third_party/ente_frb_lib/session.dart";
 import "package:photos/utils/dialog_util.dart";
@@ -169,14 +171,18 @@ class CollectionsService {
     _pendingShareRequests.value = List.unmodifiable(requests);
   }
 
+  @visibleForTesting
+  Session Function() shareRequestSession = authenticatedSession;
+
   Future<void> respondToCollectionShareRequest(
     PendingShareRequest request, {
     required bool accept,
     required bool autoAcceptFuture,
   }) async {
-    await collectionShareGateway.respondToCollectionShareRequest(
-      inviterUserID: request.inviter.id,
-      collectionID: request.collectionID,
+    await rust.respondToCollectionShareRequest(
+      session: shareRequestSession(),
+      inviterUserId: request.inviter.id,
+      collectionId: request.collectionID,
       accept: accept,
       autoAcceptFuture: autoAcceptFuture,
     );

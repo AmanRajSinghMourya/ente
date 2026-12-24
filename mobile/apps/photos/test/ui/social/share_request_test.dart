@@ -2,6 +2,7 @@ import "dart:async";
 
 import "package:dio/dio.dart";
 import "package:ente_components/ente_components.dart";
+import "package:ente_frb/session.dart";
 import "package:ente_strings/ente_strings.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
@@ -18,6 +19,7 @@ import "package:photos/service_locator.dart";
 import "package:photos/services/collections_service.dart";
 import "package:photos/services/entity_service.dart";
 import "package:photos/services/machine_learning/face_ml/person/person_service.dart";
+import "package:photos/src/rust/frb_generated.dart";
 import "package:photos/ui/social/feed_screen.dart";
 import "package:photos/ui/social/share_request_sheet.dart";
 import "package:photos/ui/social/widgets/feed_empty_state.dart";
@@ -27,15 +29,15 @@ import "package:shared_preferences/shared_preferences.dart";
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final decisions = <RequestOptions>[];
+  final rust = _ShareApi();
   setUpAll(() async {
+    EntePhotosRust.initMock(api: rust);
     SharedPreferences.setMockInitialValues({"remote_flags": "{}"});
     final preferences = await SharedPreferences.getInstance();
     final dio = Dio()
       ..interceptors.add(
         InterceptorsWrapper(
           onRequest: (options, handler) {
-            if (options.method == "POST") decisions.add(options);
             handler.resolve(Response(requestOptions: options, data: {}));
           },
         ),
@@ -55,7 +57,7 @@ void main() {
     expect(flagService.shareRequests, isTrue);
     try {
       await Configuration.instance.init(preferences);
-    } on MissingPluginException {}
+    } on MissingPluginException catch (_) {}
     PersonService.init(_FakeEntityService(), _FakeMLDataDB(), preferences);
   });
 
@@ -150,14 +152,16 @@ void main() {
       );
       final checkbox = find.byType(CheckboxComponent);
       expect(tester.widget<CheckboxComponent>(checkbox).selected, isFalse);
+      final original = service.shareRequestSession;
+      service.shareRequestSession = _Session.new;
+      addTearDown(() => service.shareRequestSession = original);
+      rust.failNext = true;
       await tester.tap(find.text("Approve"));
       await tester.pumpAndSettle();
-      expect(decisions.single.path, "/collections/share-requests/accept");
-      expect(decisions.single.data, {
-        "inviterUserID": 2,
-        "collectionIDs": [10],
-        "autoAcceptFuture": false,
-      });
+      expect(service.pendingShareRequests.value, hasLength(2));
+      await tester.tap(find.text("Retry"));
+      await tester.pumpAndSettle();
+      expect(rust.decisions.single, (2, 10, true, false));
       expect(camping, findsNothing);
       await tester.tap(hiking);
       await tester.pumpAndSettle();
@@ -167,12 +171,7 @@ void main() {
       );
       await tester.tap(find.text("Reject"));
       await tester.pumpAndSettle();
-      expect(decisions, hasLength(2));
-      expect(decisions.last.path, "/collections/share-requests/decline");
-      expect(decisions.last.data, {
-        "inviterUserID": 2,
-        "collectionIDs": [11],
-      });
+      expect(rust.decisions.last, (2, 11, false, false));
       expect(find.byType(FeedEmptyState), findsOneWidget);
     },
   );
@@ -240,3 +239,25 @@ Widget _app(Widget home) => MaterialApp(
 class _FakeEntityService extends Fake implements EntityService {}
 
 class _FakeMLDataDB extends Fake implements MLDataDB {}
+
+class _ShareApi extends Fake implements EntePhotosRustApi {
+  final decisions = <(int, int, bool, bool)>[];
+  bool failNext = false;
+
+  @override
+  Future<void> crateApiShareApiRespondToCollectionShareRequest({
+    required Session session,
+    required int inviterUserId,
+    required int collectionId,
+    required bool accept,
+    required bool autoAcceptFuture,
+  }) async {
+    if (failNext) {
+      failNext = false;
+      throw Exception("offline");
+    }
+    decisions.add((inviterUserId, collectionId, accept, autoAcceptFuture));
+  }
+}
+
+class _Session extends Fake implements Session {}
