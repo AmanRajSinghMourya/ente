@@ -48,6 +48,15 @@
   "@thenAndNow": {
     "description": "Title of a memory comparing two photos of the same scene taken years apart"
   },
+  "thenAndNowYearsApart": "{count, plural, one{{count} year apart} other{{count} years apart}}",
+  "@thenAndNowYearsApart": {
+    "description": "Time between the two photos in a Then & now memory",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "thenAndNowInPlace": "{place}, then & now",
   "@thenAndNowInPlace": {
     "description": "Title of a memory comparing two photos of the same scene in a city, taken years apart",
@@ -2282,9 +2291,12 @@
   "@keep": {
     "description": "Tooltip for the button that keeps the current photo while reviewing old photos."
   },
-  "keepEnteOpenUntilVideoIsReady": "Keep Ente open until your video is ready",
   "keepOffline": "Keep offline",
   "keepPhotos": "Keep photos",
+  "keepTheAppOpenUntilVideoIsReady": "Keep the app open until your video is ready",
+  "@keepTheAppOpenUntilVideoIsReady": {
+    "description": "Shown under 'Creating your video' while a memory is being turned into a video to share. The video is made on the device, so the person needs to stay in the app until it is ready. 'The app' means Ente Photos."
+  },
   "kiloMeterUnit": "km",
   "lakeside": "Lakeside calm",
   "language": "Language",
