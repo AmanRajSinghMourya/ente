@@ -4346,6 +4346,8 @@
   "shareCodes": "Share codes",
   "shareCodesDuration": "Select the duration for which you want to share codes.",
   "shareCollection": "Share collection",
+  "shareRequestCount": "{count, plural, one{{count} share request} other{{count} share requests}}",
+  "reviewInFeed": "Review in Feed",
   "shareRequestInvitation": "wants to share the album “{albumName}”",
   "shareRequestMessage": "{email} wants to share the album “{albumName}”.",
   "shared": "Shared",

@@ -8,9 +8,12 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:package_info_plus/package_info_plus.dart";
 import "package:photos/core/configuration.dart";
+import "package:photos/core/event_bus.dart";
 import "package:photos/db/ml/db.dart";
 import "package:photos/ente_theme_data.dart";
+import "package:photos/events/tab_changed_event.dart";
 import "package:photos/models/api/collection/user.dart";
+import "package:photos/models/home_tab.dart";
 import "package:photos/service_locator.dart";
 import "package:photos/services/collections_service.dart";
 import "package:photos/services/entity_service.dart";
@@ -18,6 +21,7 @@ import "package:photos/services/machine_learning/face_ml/person/person_service.d
 import "package:photos/ui/social/feed_screen.dart";
 import "package:photos/ui/social/share_request_sheet.dart";
 import "package:photos/ui/social/widgets/feed_empty_state.dart";
+import "package:photos/ui/tabs/albums_tab.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
 void main() {
@@ -60,6 +64,34 @@ void main() {
     collectionID: 10,
     albumName: "Camping",
   );
+
+  testWidgets("Received counts each pending album and opens Feed", (
+    tester,
+  ) async {
+    final service = CollectionsService.instance;
+    addTearDown(service.clearPendingShareRequests);
+    service.replacePendingShareRequests([
+      request,
+      (inviter: request.inviter, collectionID: 11, albumName: "Hiking"),
+    ]);
+    await tester.pumpWidget(_app(const AlbumsTab()));
+    await tester.pumpAndSettle();
+    expect(find.text("Review in Feed"), findsNothing);
+    await tester.tap(find.text("Received"));
+    await tester.pumpAndSettle();
+    expect(find.text("2 share requests"), findsOneWidget);
+    final tabChange = Bus.instance.on<TabChangedEvent>().first;
+    await tester.tap(find.text("Review in Feed"));
+    await tester.pump();
+    expect((await tabChange).selectedIndex, feedTabIndex);
+
+    service.replacePendingShareRequests([request]);
+    await tester.pump();
+    expect(find.text("1 share request"), findsOneWidget);
+    service.clearPendingShareRequests();
+    await tester.pump();
+    expect(find.text("Review in Feed"), findsNothing);
+  });
 
   testWidgets("Feed hides cached invitations outside the internal trial", (
     tester,
