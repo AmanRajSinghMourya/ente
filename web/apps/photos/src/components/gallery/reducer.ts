@@ -320,7 +320,9 @@ export const galleryReducer: React.Reducer<GalleryState, GalleryAction> = (
             return {
                 ...state,
                 collections,
-                pendingShares: (action.pendingShares ?? []).filter(
+                pendingShares: (
+                    action.pendingShares ?? state.pendingShares
+                ).filter(
                     (share) => !collectionNameByID.has(share.collectionID),
                 ),
                 hiddenCollectionIDs,

@@ -65,6 +65,7 @@ const favoritesCollectionName = "Favorites";
 const copyRequestBatchSize = 100;
 
 let boundSession: Session | undefined;
+let shareDecisionRevision = 0;
 
 export const bindCollectionSession = (session: Session) => {
     boundSession = session;
@@ -262,12 +263,18 @@ export const pullCollections = async (includePendingShares: boolean) => {
     const collections = await savedCollections();
     let sinceTime = (await savedCollectionsUpdationTime()) ?? 0;
 
+    const revision = shareDecisionRevision;
     const { changes, pendingShares } = await getCollections(
         sinceTime,
         includePendingShares,
     );
 
-    if (!changes.length) return { collections, pendingShares };
+    const result = (collections: Collection[]) =>
+        revision === shareDecisionRevision
+            ? { collections, pendingShares }
+            : { collections };
+
+    if (!changes.length) return result(collections);
 
     const collectionsByID = new Map(collections.map((c) => [c.id, c]));
     for (const { id, updationTime, collection } of changes) {
@@ -285,7 +292,7 @@ export const pullCollections = async (includePendingShares: boolean) => {
     await saveCollections(updatedCollections);
     await saveCollectionsUpdationTime(sinceTime);
 
-    return { collections: updatedCollections, pendingShares };
+    return result(updatedCollections);
 };
 
 const getCollections = async (
@@ -1488,14 +1495,16 @@ export const respondToCollectionShareRequest = async (
     share: PendingCollectionShare,
     decision: "accept" | "decline",
     autoAcceptFuture = false,
-) =>
-    respondToShareRequest(
+) => {
+    await respondToShareRequest(
         collectionSession(),
         share.invitedBy.id,
         share.collectionID,
         decision,
         autoAcceptFuture,
     );
+    shareDecisionRevision++;
+};
 
 export const unshareCollection = async (collectionID: number, email: string) =>
     ensureOk(

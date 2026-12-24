@@ -4,6 +4,7 @@ import { apiURL } from "ente-base/origins";
 import {
     bindCollectionSession,
     pullCollections,
+    respondToCollectionShareRequest,
     unbindCollectionSession,
 } from "ente-new/photos/services/collection";
 import {
@@ -19,16 +20,19 @@ import {
 
 vi.mock("ente-base/crypto", () => import("ente-base/crypto/libsodium"));
 vi.mock("ente-base/http", () => ({
-    authenticatedRequestHeaders: async () => ({}),
+    authenticatedRequestHeaders: () => Promise.resolve({}),
     ensureOk: vi.fn(),
 }));
 vi.mock("ente-base/origins", () => ({
-    apiURL: vi.fn(async (path: string) => path),
+    apiURL: vi.fn((path: string) => Promise.resolve(path)),
 }));
-vi.mock("ente-photos-wasm", () => ({ openCollectionKey: vi.fn() }));
+vi.mock("ente-photos-wasm", () => ({
+    openCollectionKey: vi.fn(),
+    respondToCollectionShareRequest: vi.fn(),
+}));
 vi.mock("ente-new/photos/services/photos-fdb", () => ({
-    savedCollections: async () => [],
-    savedCollectionsUpdationTime: async () => 50,
+    savedCollections: () => Promise.resolve([]),
+    savedCollectionsUpdationTime: () => Promise.resolve(50),
     removeCollectionIDLastSyncTime: vi.fn(),
     saveCollections: vi.fn(),
     saveCollectionsUpdationTime: vi.fn(),
@@ -154,12 +158,35 @@ test("a removal keeps its invitation while an accepted album drops it", async ()
     expect([...state.collectionNameByID.keys()]).toEqual([10]);
 });
 
-test("answering one invitation leaves the other from the same sender", () => {
+test("an older pull cannot restore an answered invitation", async () => {
     const maple = { collectionID: 10, albumName: "Maple", invitedBy };
     const cedar = { collectionID: 11, albumName: "Cedar", invitedBy };
+    const response = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(response.promise);
+    const pull = pullCollections(true);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+
+    await respondToCollectionShareRequest(maple, "decline");
     const state = galleryReducer(
-        { ...initialGalleryState, pendingShares: [maple, cedar] },
+        {
+            ...initialGalleryState,
+            user: { id: 1 } as LocalUser,
+            pendingShares: [maple, cedar],
+        },
         { type: "removePendingShare", collectionID: 10 },
     );
     expect(state.pendingShares).toEqual([cedar]);
+
+    response.resolve(
+        Response.json({
+            collections: [{ ...album, id: 12 }],
+            pendingShares: [{ ...album, invitedBy }],
+        }),
+    );
+    const updated = galleryReducer(state, {
+        type: "setCollections",
+        ...(await pull),
+    });
+    expect(updated.pendingShares).toEqual([cedar]);
+    expect(updated.collectionNameByID.has(12)).toBe(true);
 });
