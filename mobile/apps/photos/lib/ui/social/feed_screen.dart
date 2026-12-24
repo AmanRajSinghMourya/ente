@@ -498,6 +498,10 @@ class _FeedScreenState extends State<FeedScreen> {
     return _feedItemMatchesNavigationTarget(item, target);
   }
 
+  List<PendingShareRequest> get _shareRequests => flagService.shareRequests
+      ? CollectionsService.instance.pendingShareRequests.value
+      : const <PendingShareRequest>[];
+
   Future<bool> _scrollToFeedItemIndex(int index) async {
     if (!_scrollController.hasClients) {
       return false;
@@ -525,14 +529,17 @@ class _FeedScreenState extends State<FeedScreen> {
 
       final position = _scrollController.position;
       final maxExtent = position.maxScrollExtent;
-      if (maxExtent <= 0 || _feedItems.length <= 1 || index <= 0) {
+      final requestCount = _shareRequests.length;
+      final row = requestCount + index;
+      final rowCount = requestCount + _feedItems.length;
+      if (maxExtent <= 0 || rowCount <= 1 || row == 0) {
         await _scrollController.animateTo(
           0,
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOut,
         );
       } else {
-        final estimatedOffset = (index / (_feedItems.length - 1)) * maxExtent;
+        final estimatedOffset = (row / (rowCount - 1)) * maxExtent;
         final viewport = position.viewportDimension;
         final sweepStep = viewport > 0 ? viewport * 0.75 : maxExtent * 0.2;
         double nextOffset = estimatedOffset;
@@ -571,9 +578,7 @@ class _FeedScreenState extends State<FeedScreen> {
     final colorScheme = getEnteColorScheme(context);
     final textTheme = getEnteTextTheme(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final requests = flagService.shareRequests
-        ? CollectionsService.instance.pendingShareRequests.value
-        : const <PendingShareRequest>[];
+    final requests = _shareRequests;
     final itemCount = requests.length + _feedItems.length;
 
     return Scaffold(

@@ -24,10 +24,57 @@ fn collections_and_files_diff_against_museum() -> TestResult {
             old_folders_and_favorites_get_encrypted_names(museum).await?;
             shares_carry_classical_and_pq_copies(museum).await?;
             new_albums_get_a_kek_copy(museum).await?;
+            collection_share_requests(museum).await?;
             pending_files_review(museum).await?;
             files_diff_equal_timestamp_boundaries(museum).await
         })
     })
+}
+
+async fn collection_share_requests(museum: &Museum) -> TestResult {
+    use client::ShareDecision::{Accept, Decline};
+
+    let endpoint = museum.endpoint();
+    let owner = account_fixture::create_account(endpoint, "share-owner").await?;
+    let sharee = account_fixture::create_account(endpoint, "share-recipient").await?;
+    let sender = owner.session(endpoint, "ente-collections-e2e")?;
+    let recipient = sharee.session(endpoint, "ente-collections-e2e")?;
+    museum.execute_sql(&format!(
+        "INSERT INTO remote_store (user_id, key_name, key_value) VALUES ({}, 'internalUser', 'true')",
+        sharee.user_id
+    ))?;
+
+    let accept_once = Accept {
+        auto_accept_future: false,
+    };
+    let accept_future = Accept {
+        auto_accept_future: true,
+    };
+    for (name, decision, expected) in [
+        ("Accept once", Some(accept_once), "ACCEPTED"),
+        ("Decline", Some(Decline), "DECLINED"),
+        ("Accept future albums", Some(accept_future), "ACCEPTED"),
+        ("Next album", None, "ACCEPTED"),
+    ] {
+        let (id, key) = photos_fixture::create_album(&sender, name).await?;
+        let album = collection(&sender, id).await?;
+        let sealed = seal_collection_key(&sender, shareable(&album, &key), &recipient.recipient())?;
+        share(&sender, id, &sharee.email, &sealed, "VIEWER").await?;
+
+        let status = || {
+            museum.query_sql(&format!(
+                "SELECT acceptance_status FROM collection_shares WHERE collection_id = {id} AND to_user_id = {}",
+                sharee.user_id
+            ))
+        };
+        if let Some(decision) = decision {
+            assert_eq!(status()?, "PENDING", "{name}");
+            client::respond_to_collection_share_request(&recipient, owner.user_id, id, decision)
+                .await?;
+        }
+        assert_eq!(status()?, expected, "{name}");
+    }
+    Ok(())
 }
 
 async fn pending_files_review(museum: &Museum) -> TestResult {
