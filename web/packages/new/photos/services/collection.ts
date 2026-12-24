@@ -1483,6 +1483,23 @@ export const shareCollection = async (
     );
 };
 
+export const respondToCollectionShareRequest = async (
+    share: PendingCollectionShare,
+    decision: "accept" | "decline",
+    autoAcceptFuture = false,
+) =>
+    ensureOk(
+        await fetch(await apiURL(`/collections/share-requests/${decision}`), {
+            method: "POST",
+            headers: await authenticatedRequestHeaders(),
+            body: JSON.stringify({
+                inviterUserID: share.invitedBy.id,
+                collectionIDs: [share.collectionID],
+                ...(decision === "accept" && { autoAcceptFuture }),
+            }),
+        }),
+    );
+
 export const unshareCollection = async (collectionID: number, email: string) =>
     ensureOk(
         await fetch(await apiURL("/collections/unshare"), {

@@ -106,6 +106,7 @@ export type GalleryAction =
           collections: Collection[];
           pendingShares?: PendingCollectionShare[];
       }
+    | { type: "removePendingShare"; collectionID: number }
     | { type: "setCollectionFiles"; collectionFiles: EnteFile[] }
     | { type: "uploadFile"; file: EnteFile }
     | { type: "setTrashItems"; trashItems: TrashItem[] }
@@ -358,6 +359,14 @@ export const galleryReducer: React.Reducer<GalleryState, GalleryAction> = (
                     ),
             };
         }
+
+        case "removePendingShare":
+            return {
+                ...state,
+                pendingShares: state.pendingShares.filter(
+                    (share) => share.collectionID !== action.collectionID,
+                ),
+            };
 
         case "setCollectionFiles": {
             const lastSyncedCollectionFiles = sortFiles(action.collectionFiles);
