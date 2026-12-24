@@ -232,6 +232,21 @@ export const reviewPendingCollectionFiles = async (
         BigInt64Array.from(fileIDs, BigInt),
     );
 
+export const respondToCollectionShareRequest = async (
+    session: Session,
+    inviterUserID: number,
+    collectionID: number,
+    decision: "accept" | "decline",
+    autoAcceptFuture: boolean,
+) =>
+    (await wasm()).collectionsRespondToShareRequest(
+        session,
+        BigInt(inviterUserID),
+        BigInt(collectionID),
+        decision == "accept",
+        autoAcceptFuture,
+    );
+
 export const prepareCastPayload = async (
     publicKey: string,
     pqPublicKey: string | undefined,

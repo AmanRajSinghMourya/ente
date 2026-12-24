@@ -162,6 +162,52 @@ test("Photos seals an album key only when it opens the album's name", async () =
     }
 });
 
+test.each([
+    ["accept", false, { autoAcceptFuture: false }],
+    ["accept", true, { autoAcceptFuture: true }],
+    ["decline", true, {}],
+] as const)(
+    "Photos responds to one share request with %s and checkbox %s",
+    async (decision, checked, preference) => {
+        const masterKey = await generateKey();
+        const session = await photos.openSession({
+            baseUrl: "http://localhost",
+            authToken: "test-token",
+            masterKeyB64: masterKey,
+            ...(await sessionKeyAttributes(masterKey)),
+        });
+        const collectionID = 1_580_559_962_386_443;
+        const respond = () =>
+            photos.respondToCollectionShareRequest(
+                session,
+                3,
+                collectionID,
+                decision,
+                checked,
+            );
+        try {
+            mockFetch(async (request) => {
+                expect(request.url).toBe(
+                    `http://localhost/collections/share-requests/${decision}`,
+                );
+                expect(request.method).toBe("POST");
+                expect(request.headers.get("X-Auth-Token")).toBe("test-token");
+                expect(await request.json()).toStrictEqual({
+                    inviterUserID: 3,
+                    collectionIDs: [collectionID],
+                    ...preference,
+                });
+                return new Response();
+            });
+            await respond();
+            mockFetch(() => new Response(null, { status: 403 }));
+            await expect(respond()).rejects.toThrow("HTTP 403");
+        } finally {
+            session.free();
+        }
+    },
+);
+
 test("Photos creates a photobook link that opens the wrapped album key", async () => {
     const masterKey = await generateKey();
     const albumKey = await generateKey();

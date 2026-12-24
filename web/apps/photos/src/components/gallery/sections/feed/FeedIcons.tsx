@@ -4,11 +4,16 @@ import {
     BubbleChatIcon,
     FavouriteIcon,
     ReplyIcon,
+    UserAdd01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Box } from "@mui/material";
 
-export const FeedActivityIcon = ({ type }: { type: FeedItemType }) => {
+export const FeedActivityIcon = ({
+    type,
+}: {
+    type: FeedItemType | "shareRequest";
+}) => {
     const isReply = type === "reply" || type === "replyLike";
     const commentLike = type === "commentLike" || type === "replyLike";
     return (
@@ -34,7 +39,9 @@ export const FeedActivityIcon = ({ type }: { type: FeedItemType }) => {
                           ? Add01Icon
                           : isReply
                             ? ReplyIcon
-                            : BubbleChatIcon
+                            : type === "shareRequest"
+                              ? UserAdd01Icon
+                              : BubbleChatIcon
                 }
                 size={18}
                 strokeWidth={1.8}
