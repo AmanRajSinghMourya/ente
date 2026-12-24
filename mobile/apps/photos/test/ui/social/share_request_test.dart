@@ -169,9 +169,13 @@ void main() {
         find.text("ivy@example.com wants to share the album “Hiking”."),
         findsOneWidget,
       );
+      final refresh = service.beginShareRequestRefresh();
+      final pending = service.pendingShareRequests.value;
       await tester.tap(find.text("Reject"));
       await tester.pumpAndSettle();
       expect(rust.decisions.last, (2, 11, false, false));
+      service.replacePendingShareRequests(pending, generation: refresh);
+      await tester.pumpAndSettle();
       expect(find.byType(FeedEmptyState), findsOneWidget);
     },
   );

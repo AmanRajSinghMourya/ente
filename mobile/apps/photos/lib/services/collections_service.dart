@@ -99,6 +99,7 @@ class CollectionsService {
   final Map<String, EnteFile> _coverCache = <String, EnteFile>{};
   final Map<int, int> _countCache = <int, int>{};
 
+  int _shareRequestGeneration = 0;
   final _pendingShareRequests = ValueNotifier<List<PendingShareRequest>>(
     const [],
   );
@@ -166,8 +167,15 @@ class CollectionsService {
   ValueListenable<List<PendingShareRequest>> get pendingShareRequests =>
       _pendingShareRequests;
 
-  void replacePendingShareRequests(Iterable<PendingShareRequest>? requests) {
+  int beginShareRequestRefresh() => ++_shareRequestGeneration;
+
+  void replacePendingShareRequests(
+    Iterable<PendingShareRequest>? requests, {
+    int? generation,
+  }) {
     if (requests == null) return;
+    if (generation != null && generation != _shareRequestGeneration) return;
+    _shareRequestGeneration++;
     _pendingShareRequests.value = List.unmodifiable(requests);
   }
 
@@ -194,6 +202,7 @@ class CollectionsService {
   }
 
   void clearPendingShareRequests() {
+    _shareRequestGeneration++;
     _pendingShareRequests.value = const [];
   }
 
@@ -205,6 +214,7 @@ class CollectionsService {
 
     _logger.info("[COLLECTIONS] Starting sync");
 
+    final generation = beginShareRequestRefresh();
     final (fetchedCollections, pendingShares) = await _fetchCollections(
       lastCollectionUpdationTime,
     );
@@ -216,7 +226,7 @@ class CollectionsService {
     if (fetchedCollections.isEmpty) {
       await _encryptOldNames();
       await _ensureUncategorizedCollectionExists();
-      _applyPendingShares(pendingShares);
+      _applyPendingShares(pendingShares, generation);
       return;
     }
     final updatedCollections = <Collection>[];
@@ -277,12 +287,15 @@ class CollectionsService {
 
     await _encryptOldNames();
     await _ensureUncategorizedCollectionExists();
-    _applyPendingShares(pendingShares);
+    _applyPendingShares(pendingShares, generation);
   }
 
-  void _applyPendingShares(List<dynamic>? shares) {
+  void _applyPendingShares(List<dynamic>? shares, int generation) {
     if (shares == null) return;
-    replacePendingShareRequests(pendingShareRequestsFromSync(shares));
+    replacePendingShareRequests(
+      pendingShareRequestsFromSync(shares),
+      generation: generation,
+    );
   }
 
   Iterable<PendingShareRequest> pendingShareRequestsFromSync(
@@ -1793,7 +1806,7 @@ class CollectionsService {
         return current;
       });
       final foreground = AppLifecycleService.instance.isForeground;
-      final includePendingShares = foreground && flagService.internalUser;
+      final includePendingShares = foreground && flagService.shareRequests;
       final response = await collectionsGateway.getAll(
         sinceTime: sinceTime,
         source: foreground ? "fg" : "bg",

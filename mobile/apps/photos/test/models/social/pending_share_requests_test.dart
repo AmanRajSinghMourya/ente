@@ -25,9 +25,11 @@ void main() {
       expect(requests.value, isEmpty);
     });
 
-    test("a refresh replaces the entire invitation list", () {
-      service.replacePendingShareRequests([camping]);
-      service.replacePendingShareRequests([hiking]);
+    test("a slower refresh cannot replace a newer invitation list", () {
+      final first = service.beginShareRequestRefresh();
+      final second = service.beginShareRequestRefresh();
+      service.replacePendingShareRequests([hiking], generation: second);
+      service.replacePendingShareRequests([camping], generation: first);
       expect(requests.value, [hiking]);
     });
 
