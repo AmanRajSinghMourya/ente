@@ -211,6 +211,49 @@ pub async fn review_pending_files_with_progress(
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShareDecision {
+    Accept { auto_accept_future: bool },
+    Decline,
+}
+
+pub async fn respond_to_collection_share_request(
+    session: &Session,
+    inviter_user_id: i64,
+    collection_id: i64,
+    decision: ShareDecision,
+) -> Result<()> {
+    #[derive(Serialize)]
+    struct Request {
+        #[serde(rename = "inviterUserID")]
+        inviter_user_id: i64,
+        #[serde(rename = "collectionIDs")]
+        collection_ids: [i64; 1],
+        #[serde(rename = "autoAcceptFuture", skip_serializing_if = "Option::is_none")]
+        auto_accept_future: Option<bool>,
+    }
+    let (path, auto_accept_future) = match decision {
+        ShareDecision::Accept { auto_accept_future } => (
+            "/collections/share-requests/accept",
+            Some(auto_accept_future),
+        ),
+        ShareDecision::Decline => ("/collections/share-requests/decline", None),
+    };
+    session
+        .api
+        .post(path)
+        .json(&Request {
+            inviter_user_id,
+            collection_ids: [collection_id],
+            auto_accept_future,
+        })
+        .send()
+        .await?
+        .error_for_code()
+        .await?;
+    Ok(())
+}
+
 pub struct TrashPage {
     pub entries: Vec<TrashEntry>,
     pub cursor: i64,
