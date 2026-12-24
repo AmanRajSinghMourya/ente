@@ -1,0 +1,210 @@
+import "dart:async";
+
+import "package:dio/dio.dart";
+import "package:ente_components/ente_components.dart";
+import "package:ente_strings/ente_strings.dart";
+import "package:flutter/services.dart";
+import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
+import "package:package_info_plus/package_info_plus.dart";
+import "package:photos/core/configuration.dart";
+import "package:photos/db/ml/db.dart";
+import "package:photos/ente_theme_data.dart";
+import "package:photos/models/api/collection/user.dart";
+import "package:photos/service_locator.dart";
+import "package:photos/services/collections_service.dart";
+import "package:photos/services/entity_service.dart";
+import "package:photos/services/machine_learning/face_ml/person/person_service.dart";
+import "package:photos/ui/social/feed_screen.dart";
+import "package:photos/ui/social/share_request_sheet.dart";
+import "package:photos/ui/social/widgets/feed_empty_state.dart";
+import "package:shared_preferences/shared_preferences.dart";
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  final decisions = <RequestOptions>[];
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({"remote_flags": "{}"});
+    final preferences = await SharedPreferences.getInstance();
+    final dio = Dio()
+      ..interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            if (options.method == "POST") decisions.add(options);
+            handler.resolve(Response(requestOptions: options, data: {}));
+          },
+        ),
+      );
+    ServiceLocator.instance.init(
+      preferences,
+      dio,
+      Dio(),
+      Dio(),
+      PackageInfo(
+        appName: "Photos",
+        packageName: "photos",
+        version: "1.0.0",
+        buildNumber: "1",
+      ),
+    );
+    expect(flagService.shareRequests, isTrue);
+    try {
+      await Configuration.instance.init(preferences);
+    } on MissingPluginException {}
+    PersonService.init(_FakeEntityService(), _FakeMLDataDB(), preferences);
+  });
+
+  final request = (
+    inviter: User(id: 2, email: "ivy@example.com"),
+    collectionID: 10,
+    albumName: "Camping",
+  );
+
+  testWidgets("Feed hides cached invitations outside the internal trial", (
+    tester,
+  ) async {
+    await localSettings.setInternalUserDisabled(true);
+    addTearDown(() => localSettings.setInternalUserDisabled(false));
+    final service = CollectionsService.instance;
+    addTearDown(service.clearPendingShareRequests);
+    service.replacePendingShareRequests([request]);
+    await tester.pumpWidget(_app(const FeedScreen()));
+    await tester.pumpAndSettle();
+    expect(find.byType(FeedEmptyState), findsOneWidget);
+    expect(find.byTooltip("Review"), findsNothing);
+    await tester.drag(find.byType(FeedEmptyState), const Offset(0, 300));
+    await tester.pump();
+    expect(find.byType(RefreshProgressIndicator), findsNothing);
+  });
+
+  testWidgets(
+    "Feed can approve and reject separate albums from the same sender",
+    (tester) async {
+      final service = CollectionsService.instance;
+      addTearDown(service.clearPendingShareRequests);
+      await tester.pumpWidget(_app(const FeedScreen()));
+      await tester.pumpAndSettle();
+      expect(find.byType(FeedEmptyState), findsOneWidget);
+      await tester.drag(find.byType(FeedEmptyState), const Offset(0, 300));
+      await tester.pump();
+      expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+      await tester.pumpAndSettle();
+      service.replacePendingShareRequests([
+        request,
+        (inviter: request.inviter, collectionID: 11, albumName: "Hiking"),
+      ]);
+      await tester.pumpAndSettle();
+      final camping = find.text(
+        "wants to share the album “Camping”",
+        findRichText: true,
+      );
+      final hiking = find.text(
+        "wants to share the album “Hiking”",
+        findRichText: true,
+      );
+      expect(find.byTooltip("Review"), findsNWidgets(2));
+      expect(hiking, findsOneWidget);
+      await tester.tap(camping);
+      await tester.pumpAndSettle();
+      expect(find.text("Approve request?"), findsOneWidget);
+      expect(
+        find.text("ivy@example.com wants to share the album “Camping”."),
+        findsOneWidget,
+      );
+      expect(
+        find.text("Auto-accept future albums from ivy@example.com"),
+        findsOneWidget,
+      );
+      final checkbox = find.byType(CheckboxComponent);
+      expect(tester.widget<CheckboxComponent>(checkbox).selected, isFalse);
+      await tester.tap(find.text("Approve"));
+      await tester.pumpAndSettle();
+      expect(decisions.single.path, "/collections/share-requests/accept");
+      expect(decisions.single.data, {
+        "inviterUserID": 2,
+        "collectionIDs": [10],
+        "autoAcceptFuture": false,
+      });
+      expect(camping, findsNothing);
+      await tester.tap(hiking);
+      await tester.pumpAndSettle();
+      expect(
+        find.text("ivy@example.com wants to share the album “Hiking”."),
+        findsOneWidget,
+      );
+      await tester.tap(find.text("Reject"));
+      await tester.pumpAndSettle();
+      expect(decisions, hasLength(2));
+      expect(decisions.last.path, "/collections/share-requests/decline");
+      expect(decisions.last.data, {
+        "inviterUserID": 2,
+        "collectionIDs": [11],
+      });
+      expect(find.byType(FeedEmptyState), findsOneWidget);
+    },
+  );
+
+  final calls = <(bool, bool)>[];
+  setUp(calls.clear);
+
+  Future<void> openSheet(WidgetTester tester, {bool failOnce = false}) async {
+    await tester.pumpWidget(_app(const SizedBox.shrink()));
+    unawaited(
+      showShareRequestSheet(
+        tester.element(find.byType(Scaffold)),
+        request: request,
+        onRespond: (accept, future) async {
+          calls.add((accept, future));
+          if (failOnce && calls.length == 1) throw Exception("offline");
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tap(WidgetTester tester, Finder target) async {
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets("closing discards the opt-in and sends nothing", (tester) async {
+    await openSheet(tester);
+    await tap(tester, find.byType(CheckboxComponent));
+    await tap(tester, find.byTooltip("Close"));
+    expect(calls, isEmpty);
+
+    await openSheet(tester);
+    await tap(tester, find.text("Approve"));
+    expect(calls, [(true, false)]);
+  });
+
+  testWidgets("Reject ignores the future albums checkbox", (tester) async {
+    await openSheet(tester);
+    await tap(tester, find.byType(CheckboxComponent));
+    await tap(tester, find.text("Reject"));
+    expect(calls, [(false, false)]);
+  });
+
+  testWidgets("Retry preserves the album decision and opt-in", (tester) async {
+    await openSheet(tester, failOnce: true);
+    await tap(
+      tester,
+      find.text("Auto-accept future albums from ivy@example.com"),
+    );
+    await tap(tester, find.text("Approve"));
+    await tap(tester, find.text("Retry"));
+    expect(calls, [(true, true), (true, true)]);
+  });
+}
+
+Widget _app(Widget home) => MaterialApp(
+  theme: lightThemeData.copyWith(platform: TargetPlatform.android),
+  localizationsDelegates: StringsLocalizations.localizationsDelegates,
+  supportedLocales: StringsLocalizations.supportedLocales,
+  home: Scaffold(body: home),
+);
+
+class _FakeEntityService extends Fake implements EntityService {}
+
+class _FakeMLDataDB extends Fake implements MLDataDB {}

@@ -15,11 +15,13 @@ import "package:photos/models/file/file.dart";
 import "package:photos/models/social/feed_data_provider.dart";
 import "package:photos/models/social/feed_item.dart";
 import "package:photos/models/social/social_data_provider.dart";
+import "package:photos/service_locator.dart";
 import "package:photos/services/collections_service.dart";
 import 'package:photos/services/social_notification_coordinator.dart';
 import "package:photos/theme/ente_theme.dart";
 import "package:photos/ui/components/buttons/icon_button_widget.dart";
 import "package:photos/ui/social/comments_screen.dart";
+import "package:photos/ui/social/share_request_sheet.dart";
 import "package:photos/ui/social/social_actor_contact_navigation.dart";
 import "package:photos/ui/social/widgets/feed_empty_state.dart";
 import "package:photos/ui/social/widgets/feed_item_widget.dart";
@@ -120,6 +122,9 @@ class _FeedScreenState extends State<FeedScreen> {
     _currentUserID = Configuration.instance.getUserID() ?? 0;
     _pendingNavigationTarget = widget.initialTarget;
     _scrollController.addListener(_onScroll);
+    CollectionsService.instance.pendingShareRequests.addListener(
+      _onShareRequestsChanged,
+    );
     if (widget.showBackButton) {
       _activateFeed();
     } else {
@@ -137,6 +142,9 @@ class _FeedScreenState extends State<FeedScreen> {
   void dispose() {
     _tabChangedEventSubscription?.cancel();
     _scrollController.removeListener(_onScroll);
+    CollectionsService.instance.pendingShareRequests.removeListener(
+      _onShareRequestsChanged,
+    );
     _scrollController.dispose();
     super.dispose();
   }
@@ -152,6 +160,23 @@ class _FeedScreenState extends State<FeedScreen> {
     if (_hasStartedLoading) return;
     _hasStartedLoading = true;
     _loadFeedItems();
+  }
+
+  void _onShareRequestsChanged() {
+    setState(() {});
+  }
+
+  Future<void> _openShareRequest(PendingShareRequest request) {
+    return showShareRequestSheet(
+      context,
+      request: request,
+      onRespond: (accept, autoAcceptFuture) =>
+          CollectionsService.instance.respondToCollectionShareRequest(
+            request,
+            accept: accept,
+            autoAcceptFuture: autoAcceptFuture,
+          ),
+    );
   }
 
   void _onScroll() {
@@ -237,6 +262,16 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   Future<void> _onRefresh() async {
+    if (flagService.shareRequests &&
+        Configuration.instance.hasConfiguredAccount()) {
+      try {
+        await CollectionsService.instance.sync();
+        FeedDataProvider.instance.invalidateCache();
+      } catch (e, s) {
+        _logger.warning("Failed to refresh share requests", e, s);
+      }
+    }
+
     if (mounted) {
       setState(() {
         _isLoading = true;
@@ -536,6 +571,10 @@ class _FeedScreenState extends State<FeedScreen> {
     final colorScheme = getEnteColorScheme(context);
     final textTheme = getEnteTextTheme(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final requests = flagService.shareRequests
+        ? CollectionsService.instance.pendingShareRequests.value
+        : const <PendingShareRequest>[];
+    final itemCount = requests.length + _feedItems.length;
 
     return Scaffold(
       backgroundColor: isDark ? null : colorScheme.backgroundColour,
@@ -562,14 +601,15 @@ class _FeedScreenState extends State<FeedScreen> {
       ),
       body: _isLoading
           ? const Center(child: EnteLoadingWidget(size: 24))
-          : _feedItems.isEmpty
-          ? FeedEmptyState(
-              reservesBottomNavigationSpace: !widget.showBackButton,
-            )
+          : itemCount == 0
+          ? _buildEmptyState()
           : RefreshIndicator(
               onRefresh: _onRefresh,
               child: ListView.builder(
                 controller: _scrollController,
+                physics: flagService.shareRequests
+                    ? const AlwaysScrollableScrollPhysics()
+                    : null,
                 padding: EdgeInsets.only(
                   left: 15,
                   right: 15,
@@ -577,8 +617,16 @@ class _FeedScreenState extends State<FeedScreen> {
                       MediaQuery.paddingOf(context).bottom +
                       (widget.showBackButton ? 0 : 88),
                 ),
-                itemCount: _feedItems.length + (_isLoadingMore ? 1 : 0),
-                itemBuilder: (context, index) {
+                itemCount: itemCount + (_isLoadingMore ? 1 : 0),
+                itemBuilder: (context, row) {
+                  if (row < requests.length) {
+                    final request = requests[row];
+                    return ShareRequestItem(
+                      request: request,
+                      onTap: () => _openShareRequest(request),
+                    );
+                  }
+                  final index = row - requests.length;
                   if (index >= _feedItems.length) {
                     return const Padding(
                       padding: EdgeInsets.symmetric(vertical: 16),
@@ -636,6 +684,22 @@ class _FeedScreenState extends State<FeedScreen> {
                 },
               ),
             ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    final emptyState = FeedEmptyState(
+      reservesBottomNavigationSpace: !widget.showBackButton,
+    );
+    if (!flagService.shareRequests) return emptyState;
+    return RefreshIndicator(
+      onRefresh: _onRefresh,
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(
+          context,
+        ).copyWith(physics: const AlwaysScrollableScrollPhysics()),
+        child: emptyState,
+      ),
     );
   }
 

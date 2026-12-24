@@ -1,3 +1,5 @@
+import "package:ente_components/ente_components.dart";
+import "package:ente_components/hugeicons.dart";
 import "package:ente_icons/ente_icons.dart";
 import "package:ente_strings/ente_strings.dart";
 import "package:material_ui/material_ui.dart";
@@ -193,6 +195,88 @@ class FeedItemWidget extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class ShareRequestItem extends StatelessWidget {
+  const ShareRequestItem({
+    required this.request,
+    required this.onTap,
+    super.key,
+  });
+
+  final PendingShareRequest request;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.componentColors;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: Spacing.lg),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CircleAvatar(
+              radius: getAvatarSize(AvatarType.large) / 2,
+              backgroundColor: colors.fillLight,
+              child: HugeIcon(
+                icon: HugeIcons.strokeRoundedUserAdd01,
+                color: colors.textBase,
+                size: IconSizes.small,
+              ),
+            ),
+            const SizedBox(width: Spacing.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      UserAvatarWidget(request.inviter, type: AvatarType.large),
+                      IconButtonComponent(
+                        icon: const HugeIcon(
+                          icon: HugeIcons.strokeRoundedArrowRight01,
+                          size: IconSizes.small,
+                        ),
+                        variant: .primary,
+                        shouldSurfaceExecutionStates: false,
+                        tooltip: context.strings.review,
+                        onTap: onTap,
+                      ),
+                    ],
+                  ),
+                  Text(
+                    request.inviter.email,
+                    style: TextStyles.bodyBold.copyWith(color: colors.textBase),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: Spacing.sm),
+                  Text.rich(
+                    _FeedTextContent._buildAlbumNameHighlightedSpan(
+                      fullText: context.strings.shareRequestInvitation(
+                        albumName: request.albumName,
+                      ),
+                      albumName: request.albumName,
+                      baseStyle: TextStyles.mini.copyWith(
+                        color: colors.textLight,
+                      ),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -616,7 +700,7 @@ class _FeedTextContent extends StatelessWidget {
     );
   }
 
-  InlineSpan _buildAlbumNameHighlightedSpan({
+  static InlineSpan _buildAlbumNameHighlightedSpan({
     required String fullText,
     required String albumName,
     required TextStyle baseStyle,

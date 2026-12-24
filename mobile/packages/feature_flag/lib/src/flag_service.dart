@@ -132,6 +132,8 @@ class FlagService {
 
   bool get shareOptions => internalUser;
 
+  bool get shareRequests => internalUser;
+
   Future<void> tryRefreshFlags() async {
     try {
       await _fetch();
