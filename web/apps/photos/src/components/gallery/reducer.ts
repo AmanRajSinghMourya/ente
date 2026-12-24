@@ -24,6 +24,7 @@ import {
     isArchivedCollection,
     isDefaultHiddenCollection,
     isHiddenCollection,
+    type PendingCollectionShare,
 } from "ente-new/photos/services/collection";
 import {
     CollectionSummarySortPriority,
@@ -51,6 +52,7 @@ export interface GalleryState {
     familyData: FamilyData | undefined;
 
     collections: Collection[];
+    pendingShares: PendingCollectionShare[];
     lastSyncedCollectionFiles: EnteFile[];
     trashItems: TrashItem[];
     peopleState: PeopleState | undefined;
@@ -99,7 +101,11 @@ export type GalleryAction =
           trashItems: TrashItem[];
       }
     | { type: "setUserDetails"; userDetails: UserDetails }
-    | { type: "setCollections"; collections: Collection[] }
+    | {
+          type: "setCollections";
+          collections: Collection[];
+          pendingShares?: PendingCollectionShare[];
+      }
     | { type: "setCollectionFiles"; collectionFiles: EnteFile[] }
     | { type: "uploadFile"; file: EnteFile }
     | { type: "setTrashItems"; trashItems: TrashItem[] }
@@ -124,6 +130,7 @@ export const initialGalleryState: GalleryState = {
     user: undefined,
     familyData: undefined,
     collections: [],
+    pendingShares: [],
     lastSyncedCollectionFiles: [],
     trashItems: [],
     peopleState: undefined,
@@ -267,6 +274,7 @@ export const galleryReducer: React.Reducer<GalleryState, GalleryAction> = (
 
         case "setCollections": {
             const collections = action.collections;
+            const collectionNameByID = createCollectionNameByID(collections);
 
             const {
                 normalCollections,
@@ -311,6 +319,9 @@ export const galleryReducer: React.Reducer<GalleryState, GalleryAction> = (
             return {
                 ...state,
                 collections,
+                pendingShares: (action.pendingShares ?? []).filter(
+                    (share) => !collectionNameByID.has(share.collectionID),
+                ),
                 hiddenCollectionIDs,
                 defaultHiddenCollectionIDs:
                     deriveDefaultHiddenCollectionIDs(hiddenCollections),
@@ -323,7 +334,7 @@ export const galleryReducer: React.Reducer<GalleryState, GalleryAction> = (
                     state.collectionFiles,
                     state.unsyncedFavoriteUpdates,
                 ),
-                collectionNameByID: createCollectionNameByID(collections),
+                collectionNameByID,
                 fileNormalCollectionIDs: deriveFileNormalCollectionIDs(
                     state.collectionFiles,
                     hiddenCollectionIDs,
