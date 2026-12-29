@@ -3,7 +3,14 @@ import "dart:ui";
 import "package:flutter_test/flutter_test.dart";
 import "package:photos/ui/tools/collage/editor/collage_layout.dart";
 
+import "collage_test_support.dart";
+
 void main() {
+  group("Collage layouts", _tests, skip: rustTestSkipReason);
+}
+
+void _tests() {
+  setUpAll(initializeTestRust);
   const square = CollageShape.square;
   const story = CollageShape.story;
 
@@ -27,7 +34,11 @@ void main() {
         for (final layout in choices) {
           final ratio = layout.ratio(shape);
           final size = Size(1000 * ratio, 1000);
-          final rects = layout.rects(size);
+          final rects = layout
+              .geometry(size)
+              .cells
+              .map((cell) => cell.rect)
+              .toList();
           expect(rects, hasLength(count));
           for (final (i, rect) in rects.indexed) {
             expect(rect.isEmpty, isFalse);
@@ -65,10 +76,16 @@ void main() {
       "strip:h",
       "strip:v",
     ]);
-    expect(choices.first.rects(const Size.square(1000)), [
-      const Rect.fromLTRB(16, 16, 492, 984),
-      const Rect.fromLTRB(508, 16, 984, 984),
-    ]);
+    expect(
+      choices.first
+          .geometry(const Size.square(1000))
+          .cells
+          .map((cell) => cell.rect),
+      [
+        const Rect.fromLTRB(16, 16, 492, 984),
+        const Rect.fromLTRB(508, 16, 984, 984),
+      ],
+    );
   });
 
   test("rotating a photo rebalances the selected smart layout", () {
@@ -87,6 +104,31 @@ void main() {
     final side = CollageLayout.initial(2, square);
     expect(side.adapted(portrait, [1, 1]).id, side.id);
     expect(side.adapted(story, [1, 1]).id, CollageLayout.initial(2, story).id);
+  });
+
+  test("frame spacing keeps strip cells square and rounds exposed corners", () {
+    final layouts = CollageLayout.initial(3, square).choices(square, [1, 1, 1]);
+    final frame = defaultCollageFrame.copyWith(
+      outer: 100,
+      inner: 50,
+      corners: 50,
+    );
+    for (final layout in layouts.where((l) => l.isStrip)) {
+      final horizontal = layout.id == "strip:h";
+      final size = horizontal ? const Size(2760, 1000) : const Size(1000, 2760);
+      expect(layout.ratio(square, frame), closeTo(size.aspectRatio, 1e-8));
+      final cells = layout.geometry(size, frame).cells;
+      expect(cells.first.rect.topLeft, const Offset(80, 80));
+      expect(cells.first.rect.size, const Size.square(840));
+      expect(
+        cells.last.rect.bottomRight,
+        size.bottomRight(Offset.zero) - const Offset(80, 80),
+      );
+      expect(cells[1].corners.topLeft, const Radius.circular(100));
+      final flush = layout.geometry(size, frame.copyWith(inner: 0)).cells;
+      expect(flush[1].corners.topLeft, Radius.zero);
+      expect(flush.first.corners.topLeft, const Radius.circular(100));
+    }
   });
 
   test("strips resize with the selection and revert above six photos", () {

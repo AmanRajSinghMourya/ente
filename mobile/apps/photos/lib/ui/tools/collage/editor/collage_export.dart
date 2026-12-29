@@ -34,10 +34,15 @@ Future<ui.Image> renderCollage(CollageDocument document) async {
   final size = ratio >= 1
       ? ui.Size(_exportSide.toDouble(), (_exportSide / ratio).roundToDouble())
       : ui.Size((_exportSide * ratio).roundToDouble(), _exportSide.toDouble());
-  final rects = document.layout.rects(size);
+  final frame = document.frame;
+  final geometry = document.layout.geometry(size, frame);
   return _rasterize(size, (canvas) async {
-    canvas.drawColor(const ui.Color(0xFFFFFFFF), ui.BlendMode.src);
-    for (final (index, rect) in rects.indexed) {
+    canvas.drawColor(frame.color, ui.BlendMode.src);
+    if (frame.corners > 0) {
+      canvas.clipRRect(geometry.pageCorners.toRRect(ui.Offset.zero & size));
+    }
+    for (final (index, cell) in geometry.cells.indexed) {
+      final rect = cell.rect;
       final bounds = ui.Rect.fromLTRB(
         rect.left.roundToDouble(),
         rect.top.roundToDouble(),
@@ -46,7 +51,13 @@ Future<ui.Image> renderCollage(CollageDocument document) async {
       );
       final tile = await _renderTile(document.photos[index], bounds.size);
       try {
+        if (frame.corners > 0) {
+          canvas
+            ..save()
+            ..clipRRect(cell.corners.toRRect(bounds));
+        }
         canvas.drawImage(tile, bounds.topLeft, ui.Paint());
+        if (frame.corners > 0) canvas.restore();
       } finally {
         tile.dispose();
       }

@@ -10,12 +10,17 @@ import "package:photos/core/cache/image_cache.dart";
 import "package:photos/core/cache/thumbnail_in_memory_cache.dart";
 import "package:photos/models/file/file.dart";
 import "package:photos/models/file/file_type.dart";
+import "package:photos/src/rust/frb_generated.dart";
 import "package:photos/ui/tools/collage/editor/collage_canvas.dart";
 import "package:photos/ui/tools/collage/editor/collage_editor_page.dart";
 import "package:photos/ui/tools/collage/editor/collage_export.dart";
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    await EntePhotosRust.init();
+  });
 
   testWidgets("undoing rotation keeps the 9:16 collage in the JPEG", (
     tester,

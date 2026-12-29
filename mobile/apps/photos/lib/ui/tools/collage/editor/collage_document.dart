@@ -10,14 +10,28 @@ class CollageDocument {
     required List<CollagePhoto> photos,
     required this.layout,
     this.shape = CollageShape.square,
+    this.frame = defaultCollageFrame,
   }) : assert(photos.length == layout.cells.length),
        photos = List.unmodifiable(photos);
 
   final List<CollagePhoto> photos;
   final CollageLayout layout;
   final CollageShape shape;
+  final CollageFrame frame;
 
-  double get ratio => layout.ratio(shape);
+  double get ratio => layout.ratio(shape, frame);
+
+  CollageDocument copyWith({
+    List<CollagePhoto>? photos,
+    CollageLayout? layout,
+    CollageShape? shape,
+    CollageFrame? frame,
+  }) => CollageDocument(
+    photos: photos ?? this.photos,
+    layout: layout ?? this.layout,
+    shape: shape ?? this.shape,
+    frame: frame ?? this.frame,
+  );
 }
 
 @immutable

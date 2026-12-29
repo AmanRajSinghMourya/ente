@@ -15,26 +15,32 @@ class CollageController extends ChangeNotifier {
   final List<CollageDocument> _history;
   final _aspects = Map<EnteFile, double>.identity();
   int _index = 0;
-  bool _layoutHeld = false;
+  List<CollagePhoto>? _heldPhotos;
+  CollageFrame? _slide;
 
   CollageDocument get document => _history[_index];
+  CollageDocument get preview => _heldPhotos == null && _slide == null
+      ? document
+      : document.copyWith(photos: _heldPhotos, frame: _slide);
   bool get canUndo => _index > 0;
   bool get canRedo => _index + 1 < _history.length;
 
   void undo() {
     if (!canUndo) return;
+    _slide = null;
     _index--;
     _refreshLayout();
   }
 
   void redo() {
     if (!canRedo) return;
+    _slide = null;
     _index++;
     _refreshLayout();
   }
 
-  void _commit(CollageDocument next) {
-    _layoutHeld = false;
+  void _commit(CollageDocument next, {bool keepGesture = false}) {
+    if (!keepGesture) _heldPhotos = null;
     _history.removeRange(_index + 1, _history.length);
     _history.add(next);
     _index++;
@@ -48,8 +54,7 @@ class CollageController extends ChangeNotifier {
     final current = document;
     if (shape == current.shape && !current.layout.isStrip) return;
     _commit(
-      CollageDocument(
-        photos: current.photos,
+      current.copyWith(
         shape: shape,
         layout: current.layout.isStrip
             ? CollageLayout.initial(current.photos.length, shape)
@@ -60,13 +65,29 @@ class CollageController extends ChangeNotifier {
 
   void setLayout(CollageLayout layout) {
     if (layout.id == document.layout.id) return;
-    _commit(
-      CollageDocument(
-        photos: document.photos,
-        shape: document.shape,
-        layout: layout,
-      ),
-    );
+    _commit(document.copyWith(layout: layout));
+  }
+
+  bool get isSliding => _slide != null;
+  CollageFrame get frame => _slide ?? document.frame;
+
+  void startFrameEdit() => _slide = document.frame;
+
+  void previewFrame(CollageFrame next) {
+    if (!isSliding || next == frame) return;
+    _slide = next;
+    notifyListeners();
+  }
+
+  void commitFrame([CollageFrame? value]) {
+    final next = value ?? _slide;
+    if (next == null) return;
+    _slide = null;
+    if (next == document.frame) {
+      notifyListeners();
+      return;
+    }
+    _commit(document.copyWith(frame: next), keepGesture: true);
   }
 
   void add(List<EnteFile> files) {
@@ -107,30 +128,40 @@ class CollageController extends ChangeNotifier {
 
   void _setPhotos(List<CollagePhoto> photos) {
     _commit(
-      CollageDocument(
+      document.copyWith(
         photos: photos,
         layout: document.layout.adapted(document.shape, _ratios(photos)),
-        shape: document.shape,
       ),
     );
   }
 
   double? imageAspect(EnteFile file) => _aspects[file];
 
-  void holdLayout() => _layoutHeld = document.layout.isSmart;
+  bool get layoutHeld => _heldPhotos != null;
+
+  void holdLayout() => _heldPhotos = document.photos.toList();
+
+  CollagePhoto previewPhoto(int index) =>
+      (_heldPhotos ?? document.photos)[index];
+
+  void previewCrop(int index, CollagePhoto photo) {
+    _heldPhotos?[index] = photo;
+  }
 
   void releaseLayout() {
-    if (_layoutHeld) _refreshLayout();
+    if (!layoutHeld) return;
+    _heldPhotos = null;
+    if (document.layout.isSmart) _refreshLayout();
   }
 
   void updateAspect(EnteFile file, double aspect) {
     if (_aspects[file] == aspect) return;
     _aspects[file] = aspect;
-    if (!_layoutHeld) _refreshLayout();
+    if (!layoutHeld) _refreshLayout();
   }
 
   void _refreshLayout() {
-    _layoutHeld = false;
+    _heldPhotos = null;
     final current = document;
     if (current.layout.isSmart) {
       final layout = current.layout.adapted(
@@ -139,11 +170,7 @@ class CollageController extends ChangeNotifier {
       );
       if (layout.id != current.layout.id ||
           !listEquals(layout.cells, current.layout.cells)) {
-        _history[_index] = CollageDocument(
-          photos: current.photos,
-          shape: current.shape,
-          layout: layout,
-        );
+        _history[_index] = current.copyWith(layout: layout);
       }
     }
     notifyListeners();

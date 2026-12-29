@@ -6,7 +6,14 @@ import "package:photos/ui/tools/collage/editor/collage_controller.dart";
 import "package:photos/ui/tools/collage/editor/collage_document.dart";
 import "package:photos/ui/tools/collage/editor/collage_layout.dart";
 
+import "collage_test_support.dart";
+
 void main() {
+  group("Collage history", _tests, skip: rustTestSkipReason);
+}
+
+void _tests() {
+  setUpAll(initializeTestRust);
   final files = List.generate(10, (i) => EnteFile()..generatedID = i);
   late CollageController controller;
 
@@ -56,6 +63,50 @@ void main() {
     expect(controller.canUndo, isFalse);
     controller.redo();
     expect(controller.document.photos[1].turns, 1);
+  });
+
+  test("a slider returning to the original frame preserves redo", () {
+    controller.commitFrame(controller.frame.copyWith(outer: 45));
+    controller.undo();
+    controller.startFrameEdit();
+    controller.previewFrame(controller.frame.copyWith(outer: 90));
+    controller.previewFrame(defaultCollageFrame);
+    controller.commitFrame();
+    expect(controller.canUndo, isFalse);
+    controller.redo();
+    expect(controller.frame.outer, 45);
+    controller.setShape(CollageShape.story);
+    controller.setLayout(controller.layouts.last);
+    controller.add([files.last]);
+    expect(controller.frame.outer, 45);
+  });
+
+  test("undoing a photo change cancels a slider held over that edit", () {
+    final margin = controller.frame.copyWith(outer: 60);
+    controller.startFrameEdit();
+    controller.previewFrame(margin);
+    controller.rotate(0);
+    controller.undo();
+    controller.previewFrame(margin.copyWith(outer: 70));
+    controller.commitFrame();
+    expect(controller.frame, defaultCollageFrame);
+    expect(controller.canRedo, isTrue);
+  });
+
+  test("the selected smart layout stays available until a gesture ends", () {
+    final editor = CollageController(files.take(2).toList());
+    addTearDown(editor.dispose);
+    editor.updateAspect(files.first, 1);
+    editor.updateAspect(files[1], 1);
+    final selected = editor.layouts.firstWhere((l) => l.id == "cols:2");
+    editor.setLayout(selected);
+    editor.holdLayout();
+    editor.updateAspect(files[1], 9 / 19.5);
+    expect(editor.layouts, contains(selected));
+    editor.releaseLayout();
+    expect(editor.document.layout.id, "cols:1,1");
+    editor.undo();
+    expect(editor.canUndo, isFalse);
   });
 
   test("late dimensions reflow smart cells without changing undo or redo", () {

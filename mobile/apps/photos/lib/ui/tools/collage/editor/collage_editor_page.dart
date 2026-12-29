@@ -82,6 +82,7 @@ class _CollageEditorPageState extends State<CollageEditorPage> {
                 ),
                 CollageToolbar(
                   controller: _controller,
+                  onOpenFrame: () => _select(null),
                   onAdd: count < collageMaxPhotos ? () => _pick() : null,
                 ),
               ],
@@ -122,13 +123,19 @@ class _CollageEditorPageState extends State<CollageEditorPage> {
           IconButton(
             tooltip: strings.undo,
             onPressed: _controller.canUndo ? _controller.undo : null,
-            icon: const HugeIcon(icon: HugeIcons.strokeRoundedUndo03),
+            icon: HugeIcon(
+              icon: HugeIcons.strokeRoundedUndo03,
+              color: _controller.canUndo ? colors.textBase : colors.textLight,
+            ),
           ),
           const SizedBox(width: Spacing.md),
           IconButton(
             tooltip: strings.redo,
             onPressed: _controller.canRedo ? _controller.redo : null,
-            icon: const HugeIcon(icon: HugeIcons.strokeRoundedRedo03),
+            icon: HugeIcon(
+              icon: HugeIcons.strokeRoundedRedo03,
+              color: _controller.canRedo ? colors.textBase : colors.textLight,
+            ),
           ),
           Expanded(
             child: Align(
@@ -185,7 +192,7 @@ class _CollageEditorPageState extends State<CollageEditorPage> {
 
   Future<void> _save() async {
     if (_saving) return;
-    final document = _controller.document;
+    final document = _controller.preview;
     setState(() => _saving = true);
     try {
       await saveCollage(

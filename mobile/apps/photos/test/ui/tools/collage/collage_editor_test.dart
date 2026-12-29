@@ -12,8 +12,16 @@ import "package:photos/models/file/file_type.dart";
 import "package:photos/ui/tools/collage/editor/collage_canvas.dart";
 import "package:photos/ui/tools/collage/editor/collage_controller.dart";
 import "package:photos/ui/tools/collage/editor/collage_editor_page.dart";
+import "package:photos/ui/tools/collage/editor/collage_layout.dart";
+
+import "collage_test_support.dart";
 
 void main() {
+  group("Collage editor", _tests, skip: rustTestSkipReason);
+}
+
+void _tests() {
+  setUpAll(initializeTestRust);
   final bytes = img.encodePng(img.Image(width: 40, height: 60));
 
   Future<CollageController> open(
@@ -88,9 +96,13 @@ void main() {
     await a.up();
     await tester.pump();
     expect(editor.canUndo, isFalse);
+    final visible = editor.preview.photos.first;
+    expect(visible.zoom, greaterThan(1));
+    expect(editor.document.photos.first.zoom, 1);
     await b.up();
     await tester.pumpAndSettle();
-    expect(editor.document.photos.first.zoom, greaterThan(1));
+    expect(editor.document.photos.first.zoom, visible.zoom);
+    expect(editor.document.photos.first.focus, visible.focus);
     await tester.dragFrom(first, const Offset(-45, 21));
     await tester.pumpAndSettle();
     final focus = editor.document.photos.first.focus;
@@ -155,12 +167,147 @@ void main() {
     expect(editor.document.photos.first.file.localID, "sample0");
   });
 
+  testWidgets("the active layout opens frame controls and a drag is one edit", (
+    tester,
+  ) async {
+    final editor = await open(tester);
+    await tester.tap(find.text("Layout"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel("Photo 1 of 5"));
+    await tester.pumpAndSettle();
+    final active = find.bySemanticsLabel("Layout 2");
+    await tester.tap(active);
+    await tester.pumpAndSettle();
+    expect(find.text("Save"), findsOneWidget);
+    expect(find.text("Outer"), findsOneWidget);
+    final slider = find.byType(Slider);
+    final drag = await tester.startGesture(tester.getCenter(slider));
+    await drag.moveBy(const Offset(40, 0));
+    await tester.pump();
+    await drag.moveBy(const Offset(30, 0));
+    await tester.pump();
+    final margin = editor.preview.frame.outer;
+    expect(margin, greaterThan(50));
+    expect(editor.document.frame.outer, 20);
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(editor.document.frame.outer, margin);
+    await tester.tap(find.byTooltip("Undo"));
+    await tester.pumpAndSettle();
+    expect(editor.document.frame.outer, 20);
+    await tester.tap(find.byTooltip("Redo"));
+    await tester.pumpAndSettle();
+    expect(editor.document.frame.outer, margin);
+    await tester.tap(find.text("Color"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel("Color 2"));
+    await tester.pumpAndSettle();
+    expect(editor.document.frame.color, Colors.black);
+    await tester.tap(find.text("Back"));
+    await tester.pumpAndSettle();
+    await tester.tap(active);
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel("Color 2"), findsOneWidget);
+  });
+
+  testWidgets("undo during a frame drag keeps the redo available", (
+    tester,
+  ) async {
+    final editor = await open(tester);
+    await tester.tap(find.text("Layout"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel("Layout 2"));
+    await tester.pumpAndSettle();
+    final finger = await tester.startGesture(
+      tester.getCenter(find.byType(Slider)),
+    );
+    await finger.moveBy(const Offset(50, 0));
+    await tester.pump();
+    expect(editor.preview.frame.outer, greaterThan(20));
+    await tester.tap(find.byTooltip("Undo"));
+    await tester.pumpAndSettle();
+    await finger.moveBy(const Offset(15, 0));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(editor.preview.frame.outer, 20);
+    expect(editor.canUndo, isFalse);
+    expect(editor.canRedo, isTrue);
+  });
+
+  for (final frameFirst in [true, false]) {
+    testWidgets(
+      "pinch and margin undo in release order (frame first $frameFirst)",
+      (tester) async {
+        final editor = await open(tester, count: 2);
+        await tester.tap(find.text("Layout"));
+        await tester.pumpAndSettle();
+        await tester.tap(find.bySemanticsLabel("Layout 2"));
+        await tester.pumpAndSettle();
+        final center = tester.getCenter(find.bySemanticsLabel("Photo 1 of 2"));
+        editor.updateAspect(editor.document.photos.first.file, 2 / 3);
+        final a = await tester.startGesture(center - const Offset(25, 0));
+        final b = await tester.startGesture(center + const Offset(25, 0));
+        await a.moveBy(const Offset(-30, 0));
+        await b.moveBy(const Offset(30, 0));
+        await tester.pump();
+        final slider = await tester.startGesture(
+          tester.getCenter(find.byType(Slider)),
+        );
+        await slider.moveBy(const Offset(30, 0));
+        await tester.pump();
+        final preview = editor.preview;
+        await a.up();
+        await (frameFirst ? slider : b).up();
+        await tester.pump();
+        await (frameFirst ? b : slider).up();
+        await tester.pumpAndSettle();
+        final frame = editor.document.frame;
+        final zoom = editor.document.photos.first.zoom;
+        expect(preview.frame, frame);
+        expect(preview.photos.first.zoom, zoom);
+        expect(frame.outer, greaterThan(20));
+        expect(zoom, greaterThan(1));
+        editor.undo();
+        expect(editor.document.frame.outer, frameFirst ? frame.outer : 20);
+        expect(editor.document.photos.first.zoom, frameFirst ? 1 : zoom);
+        editor.undo();
+        expect(editor.document.frame.outer, 20);
+        expect(editor.document.photos.first.zoom, 1);
+      },
+    );
+  }
+
+  testWidgets("taps outside a rounded frame do not select a corner photo", (
+    tester,
+  ) async {
+    final editor = await open(tester, count: 9);
+    editor.commitFrame(
+      defaultCollageFrame.copyWith(outer: 0, inner: 100, corners: 100),
+    );
+    await tester.pumpAndSettle();
+    final photo = tester.getRect(find.bySemanticsLabel("Photo 1 of 9"));
+    await tester.tapAt(photo.topLeft + const Offset(18, 18));
+    await tester.pumpAndSettle();
+    expect(find.text("Save"), findsOneWidget);
+    await tester.tapAt(photo.center);
+    await tester.pumpAndSettle();
+    expect(find.text("Done"), findsOneWidget);
+  });
+
   testWidgets("large text fits on a small screen", (tester) async {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await open(tester, size: const Size(320, 640));
     expect(find.text("Save").hitTestable(), findsOneWidget);
     expect(find.text("Layout").hitTestable(), findsOneWidget);
+    await tester.tap(find.text("Layout"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel("Layout 2"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Color"));
+    await tester.pumpAndSettle();
+    expect(find.text("Back").hitTestable(), findsOneWidget);
+    expect(find.bySemanticsLabel("Color 2").hitTestable(), findsOneWidget);
   });
 
   testWidgets("dragging over multiple cells swaps only the final pair", (
