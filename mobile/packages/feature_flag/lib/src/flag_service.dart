@@ -96,6 +96,8 @@ class FlagService {
 
   bool get videoEditorSpeedEnabled => internalUser;
 
+  bool get collageEditor => internalUser;
+
   bool get memoryVideoExportEnabled => true;
 
   bool get facesTimeline => true;

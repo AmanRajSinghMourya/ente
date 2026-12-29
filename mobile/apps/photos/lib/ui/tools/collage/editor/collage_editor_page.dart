@@ -1,0 +1,200 @@
+import "package:ente_components/ente_components.dart";
+import "package:ente_components/hugeicons.dart";
+import "package:ente_strings/ente_strings.dart";
+import "package:material_ui/material_ui.dart";
+import "package:photos/models/file/file.dart";
+import "package:photos/ui/components/buttons/button_widget.dart";
+import "package:photos/ui/tools/collage/collage_save.dart";
+import "package:photos/ui/tools/collage/editor/collage_canvas.dart";
+import "package:photos/ui/tools/collage/editor/collage_controller.dart";
+import "package:photos/ui/tools/collage/editor/collage_export.dart";
+import "package:photos/ui/tools/collage/editor/collage_layout.dart";
+import "package:photos/ui/tools/collage/editor/collage_photo_picker.dart";
+import "package:photos/ui/tools/collage/editor/collage_toolbar.dart";
+import "package:photos/utils/dialog_util.dart";
+
+class CollageEditorPage extends StatefulWidget {
+  const CollageEditorPage(this.files, {super.key});
+
+  final List<EnteFile> files;
+
+  static bool isValidCount(int count) =>
+      count >= collageMinPhotos && count <= collageMaxPhotos;
+
+  @override
+  State<CollageEditorPage> createState() => _CollageEditorPageState();
+}
+
+class _CollageEditorPageState extends State<CollageEditorPage> {
+  late final _controller = CollageController(widget.files)
+    ..addListener(_refresh);
+  EnteFile? _selected;
+  bool _saving = false;
+
+  int get _selection => _controller.document.photos.indexWhere(
+    (photo) => identical(photo.file, _selected),
+  );
+
+  void _refresh() {
+    setState(() {
+      if (_selection < 0) _selected = null;
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final index = _selection;
+    final count = _controller.document.photos.length;
+    return PopScope<bool>(
+      canPop: !_saving && !_controller.canUndo,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_saving) _confirmDiscard();
+      },
+      child: AbsorbPointer(
+        absorbing: _saving,
+        child: Scaffold(
+          appBar: _appBar(),
+          body: SafeArea(
+            top: false,
+            child: Column(
+              children: [
+                Expanded(
+                  child: CollageCanvas(
+                    controller: _controller,
+                    selected: index,
+                    onSelect: _select,
+                    tools: index < 0
+                        ? null
+                        : CollagePhotoTools(
+                            onReplace: () => _pick(replace: index),
+                            onRotate: () => _controller.rotate(index),
+                            onRemove: count > collageMinPhotos
+                                ? () => _controller.remove(index)
+                                : null,
+                          ),
+                  ),
+                ),
+                CollageToolbar(
+                  controller: _controller,
+                  onAdd: count < collageMaxPhotos ? () => _pick() : null,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  AppBar _appBar() {
+    final strings = context.strings;
+    final colors = context.componentColors;
+    final label = _selected == null ? strings.save : strings.done;
+    Widget action(String text, Color color, VoidCallback onTap) => TextButton(
+      key: ValueKey(text),
+      onPressed: onTap,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(text, style: TextStyles.large.copyWith(color: color)),
+      ),
+    );
+    return AppBar(
+      automaticallyImplyLeading: false,
+      elevation: 0,
+      title: Row(
+        children: [
+          Expanded(
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: action(
+                strings.cancel,
+                colors.textBase,
+                () => Navigator.maybePop(context),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: strings.undo,
+            onPressed: _controller.canUndo ? _controller.undo : null,
+            icon: const HugeIcon(icon: HugeIcons.strokeRoundedUndo03),
+          ),
+          const SizedBox(width: Spacing.md),
+          IconButton(
+            tooltip: strings.redo,
+            onPressed: _controller.canRedo ? _controller.redo : null,
+            icon: const HugeIcon(icon: HugeIcons.strokeRoundedRedo03),
+          ),
+          Expanded(
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: AnimatedSwitcher(
+                duration: Motion.standard,
+                child: action(
+                  label,
+                  colors.primary,
+                  _selected == null ? _save : () => _select(null),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _select(EnteFile? file) {
+    setState(() => _selected = identical(file, _selected) ? null : file);
+  }
+
+  Future<void> _pick({int? replace}) async {
+    final document = _controller.document;
+    final files = await showCollagePhotoPicker(
+      context,
+      limit: replace == null ? collageMaxPhotos - document.photos.length : 1,
+      exclude: [for (final photo in document.photos) photo.file],
+    );
+    if (!mounted || files.isEmpty) return;
+    if (replace == null) {
+      _controller.add(files);
+    } else {
+      _selected = files.single;
+      _controller.replace(replace, files.single);
+    }
+  }
+
+  Future<void> _confirmDiscard() async {
+    final strings = context.strings;
+    final result = await showChoiceActionSheet(
+      context,
+      title: strings.discardEditsQuestion,
+      body: strings.doYouWantToDiscardTheEditsYouHaveMade,
+      firstButtonLabel: strings.yesDiscardChanges,
+      secondButtonLabel: strings.no,
+      isCritical: true,
+    );
+    if (mounted && result?.action == ButtonAction.first) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final document = _controller.document;
+    setState(() => _saving = true);
+    try {
+      await saveCollage(
+        context,
+        () => exportCollage(document),
+        showProgress: true,
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+}

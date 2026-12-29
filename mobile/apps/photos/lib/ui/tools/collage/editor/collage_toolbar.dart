@@ -1,0 +1,314 @@
+import "package:ente_components/ente_components.dart";
+import "package:ente_components/hugeicons.dart";
+import "package:ente_strings/ente_strings.dart";
+import "package:flutter/services.dart";
+import "package:material_ui/material_ui.dart";
+import "package:photos/ui/tools/collage/collage_common_widgets.dart";
+import "package:photos/ui/tools/collage/editor/collage_controller.dart";
+import "package:photos/ui/tools/collage/editor/collage_layout.dart";
+import "package:photos/ui/tools/editor/image_editor/circular_icon_button.dart";
+
+class CollageToolbar extends StatefulWidget {
+  const CollageToolbar({
+    required this.controller,
+    required this.onAdd,
+    super.key,
+  });
+
+  final CollageController controller;
+  final VoidCallback? onAdd;
+
+  @override
+  State<CollageToolbar> createState() => _CollageToolbarState();
+}
+
+class _CollageToolbarState extends State<CollageToolbar> {
+  bool _showLayouts = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = widget.controller;
+    final document = controller.document;
+    final layout = document.layout;
+    final shape = document.shape;
+    final strings = context.strings;
+    final colors = context.componentColors;
+    late final layouts = controller.layouts;
+    return SizedBox(
+      height: 164,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          SizedBox(
+            height: 56,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
+              child: Row(
+                spacing: _showLayouts ? 18 : 24,
+                children: _showLayouts
+                    ? [
+                        for (final (i, choice) in layouts.indexed)
+                          _Choice(
+                            label: "${strings.layout} ${i + 1}",
+                            selected: choice.id == layout.id,
+                            onTap: () => controller.setLayout(choice),
+                            child: _layoutIcon(choice, colors.iconColor),
+                          ),
+                      ]
+                    : [
+                        for (final choice in CollageShape.values)
+                          _Choice(
+                            selected: !layout.isStrip && choice == shape,
+                            onTap: () => controller.setShape(choice),
+                            size: switch (choice) {
+                              CollageShape.square => const Size.square(40),
+                              CollageShape.portrait45 => const Size(35, 44),
+                              CollageShape.story => const Size(32, 48),
+                            },
+                            child: Text(
+                              choice.label,
+                              textScaler: TextScaler.noScaling,
+                              style: TextStyles.mini.copyWith(fontSize: 11),
+                            ),
+                          ),
+                      ],
+              ),
+            ),
+          ),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                children: [
+                  CircularIconButton(
+                    width: 84,
+                    label: layout.isStrip
+                        ? _stripLabel(document.ratio)
+                        : shape.label,
+                    isSelected: !_showLayouts,
+                    onTap: () {
+                      setState(() => _showLayouts = false);
+                      HapticFeedback.selectionClick();
+                      const shapes = CollageShape.values;
+                      controller.setShape(
+                        layout.isStrip
+                            ? shape
+                            : shapes[(shape.index + 1) % shapes.length],
+                      );
+                    },
+                    child: SizedBox.square(
+                      dimension: 24,
+                      child: Center(
+                        child: AspectRatio(
+                          aspectRatio: document.ratio,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: colors.iconColor,
+                                width: 1.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  CircularIconButton(
+                    width: 84,
+                    label: strings.layout,
+                    hugeIcon: HugeIcons.strokeRoundedLayout04,
+                    isSelected: _showLayouts,
+                    onTap: () {
+                      final current = layouts.indexWhere(
+                        (l) => l.id == layout.id,
+                      );
+                      setState(() => _showLayouts = true);
+                      HapticFeedback.selectionClick();
+                      controller.setLayout(
+                        layouts[(current + 1) % layouts.length],
+                      );
+                    },
+                  ),
+                  IgnorePointer(
+                    ignoring: widget.onAdd == null,
+                    child: Opacity(
+                      opacity: widget.onAdd == null ? 0.4 : 1,
+                      child: CircularIconButton(
+                        width: 84,
+                        label: strings.add,
+                        hugeIcon: HugeIcons.strokeRoundedImageAdd02,
+                        onTap: () => widget.onAdd?.call(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _layoutIcon(CollageLayout layout, Color color) {
+    final size = applyBoxFit(
+      BoxFit.contain,
+      Size(layout.ratio(CollageShape.square), 1),
+      const Size.square(34),
+    ).destination;
+    final tile = DecoratedBox(
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(1),
+      ),
+    );
+    return SizedBox.fromSize(
+      size: size,
+      child: Stack(
+        children: [
+          for (final cell in layout.cells)
+            Positioned.fromRect(
+              rect: Rect.fromLTRB(
+                cell.left * size.width,
+                cell.top * size.height,
+                cell.right * size.width,
+                cell.bottom * size.height,
+              ).deflate(1),
+              child: tile,
+            ),
+        ],
+      ),
+    );
+  }
+
+  String _stripLabel(double ratio) {
+    final long = (ratio >= 1 ? ratio : 1 / ratio)
+        .toStringAsFixed(1)
+        .replaceFirst(RegExp(r"\.0$"), "");
+    return ratio >= 1 ? "$long:1" : "1:$long";
+  }
+}
+
+class _Choice extends StatefulWidget {
+  const _Choice({
+    this.label,
+    required this.selected,
+    required this.onTap,
+    required this.child,
+    this.size = const Size.square(44),
+  });
+
+  final String? label;
+  final bool selected;
+  final VoidCallback onTap;
+  final Widget child;
+  final Size size;
+
+  @override
+  State<_Choice> createState() => _ChoiceState();
+}
+
+class _ChoiceState extends State<_Choice> {
+  @override
+  void didUpdateWidget(_Choice oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selected && !oldWidget.selected) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          Scrollable.ensureVisible(
+            context,
+            duration: Motion.standard,
+            alignment: 0.5,
+          );
+        }
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.componentColors;
+    return Semantics(
+      button: true,
+      label: widget.label,
+      selected: widget.selected,
+      child: AnimatedContainer(
+        duration: Motion.standard,
+        foregroundDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: widget.selected ? colors.primary : Colors.transparent,
+            width: 2,
+          ),
+        ),
+        child: CollageLayoutIconButton(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            widget.onTap();
+          },
+          child: Container(
+            width: widget.size.width,
+            height: widget.size.height,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(9),
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? colors.fillDarkest
+                  : colors.fillLight,
+            ),
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class CollagePhotoTools extends StatelessWidget {
+  const CollagePhotoTools({
+    required this.onReplace,
+    required this.onRotate,
+    required this.onRemove,
+    super.key,
+  });
+
+  static const size = Size(148, 44);
+  final VoidCallback onReplace;
+  final VoidCallback onRotate;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.componentColors;
+    final strings = context.strings;
+    Widget tool(String label, List<List<dynamic>> icon, VoidCallback? action) =>
+        IconButton(
+          tooltip: label,
+          onPressed: action,
+          icon: HugeIcon(
+            icon: icon,
+            size: 20,
+            color: action == null ? colors.textLight : colors.iconColor,
+          ),
+        );
+    return Material(
+      color: colors.fillDarkest,
+      elevation: 4,
+      shape: const StadiumBorder(),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          tool(
+            strings.collageReplace,
+            HugeIcons.strokeRoundedArrowLeftRight,
+            onReplace,
+          ),
+          tool(strings.rotate, HugeIcons.strokeRoundedRotate01, onRotate),
+          tool(strings.remove, HugeIcons.strokeRoundedDelete02, onRemove),
+        ],
+      ),
+    );
+  }
+}

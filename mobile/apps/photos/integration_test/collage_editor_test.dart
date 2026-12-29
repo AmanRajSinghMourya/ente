@@ -1,0 +1,81 @@
+import "dart:io";
+
+import "package:ente_strings/ente_strings.dart";
+import "package:flutter_test/flutter_test.dart";
+import "package:image/image.dart" as img;
+import "package:integration_test/integration_test.dart";
+import "package:material_ui/material_ui.dart";
+import "package:path_provider/path_provider.dart";
+import "package:photos/core/cache/image_cache.dart";
+import "package:photos/core/cache/thumbnail_in_memory_cache.dart";
+import "package:photos/models/file/file.dart";
+import "package:photos/models/file/file_type.dart";
+import "package:photos/ui/tools/collage/editor/collage_canvas.dart";
+import "package:photos/ui/tools/collage/editor/collage_editor_page.dart";
+import "package:photos/ui/tools/collage/editor/collage_export.dart";
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets("undoing rotation keeps the 9:16 collage in the JPEG", (
+    tester,
+  ) async {
+    final directory = await (await getTemporaryDirectory()).createTemp(
+      "collage-",
+    );
+    addTearDown(() async {
+      FileLruCache.clearAll();
+      ThumbnailInMemoryLruCache.clearAll();
+      await directory.delete(recursive: true);
+    });
+
+    EnteFile photo(String name, img.Color color) {
+      final file = EnteFile()
+        ..fileType = FileType.image
+        ..localID = name
+        ..title = name;
+      final bytes = img.encodePng(
+        img.fill(img.Image(width: 80, height: 80), color: color),
+      );
+      final source = File("${directory.path}/$name")..writeAsBytesSync(bytes);
+      FileLruCache.put("${file.tag}falsefalse", source);
+      ThumbnailInMemoryLruCache.put(file, bytes);
+      return file;
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: StringsLocalizations.localizationsDelegates,
+        supportedLocales: StringsLocalizations.supportedLocales,
+        locale: const Locale("en"),
+        home: CollageEditorPage([
+          photo("red.png", img.ColorRgb8(255, 0, 0)),
+          photo("blue.png", img.ColorRgb8(0, 0, 255)),
+        ]),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final controller = tester
+        .widget<CollageCanvas>(find.byType(CollageCanvas))
+        .controller;
+    await tester.tap(find.text("9:16"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel("Photo 1 of 2"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip("Rotate"));
+    await tester.pumpAndSettle();
+    expect(controller.document.photos.first.turns, 1);
+    await tester.tap(find.byTooltip("Undo"));
+    await tester.pumpAndSettle();
+    expect(controller.document.photos.first.turns, 0);
+
+    final jpeg = img.decodeJpg(await exportCollage(controller.document))!;
+    expect(jpeg.width, 2304);
+    expect(jpeg.height, 4096);
+    final top = jpeg.getPixel(1152, 1024);
+    final bottom = jpeg.getPixel(1152, 3072);
+    expect(top.r - top.b, greaterThan(240));
+    expect(bottom.b - bottom.r, greaterThan(240));
+    expect(tester.takeException(), isNull);
+  });
+}
