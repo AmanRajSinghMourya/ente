@@ -208,13 +208,19 @@ class FamilyMember {
 class ProfileData {
   bool isEmailMFAEnabled;
   bool? isTwoFactorEnabled;
+  final int? passkeyCount;
 
-  ProfileData({this.isEmailMFAEnabled = false, this.isTwoFactorEnabled});
+  ProfileData({
+    this.isEmailMFAEnabled = false,
+    this.isTwoFactorEnabled,
+    this.passkeyCount,
+  });
 
   factory ProfileData.fromJson(Map<String, dynamic> json) {
     return ProfileData(
       isEmailMFAEnabled: json['isEmailMFAEnabled'] ?? false,
       isTwoFactorEnabled: json['isTwoFactorEnabled'],
+      passkeyCount: json['passkeyCount'],
     );
   }
 
@@ -222,6 +228,7 @@ class ProfileData {
     return {
       'isEmailMFAEnabled': isEmailMFAEnabled,
       'isTwoFactorEnabled': isTwoFactorEnabled,
+      'passkeyCount': passkeyCount,
     };
   }
 

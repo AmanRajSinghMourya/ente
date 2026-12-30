@@ -797,14 +797,17 @@ func main() {
 	publicAPI.GET("/email/unsubscribe", mailHandler.Unsubscribe)
 	publicAPI.POST("/email/unsubscribe", mailHandler.Unsubscribe)
 
-	accountsJwtAuthAPI := server.Group("/")
-	accountsJwtAuthAPI.Use(authMiddleware.TokenAuthMiddleware(jwt.ACCOUNTS.Ptr()), rateLimiter.APIRateLimitForUserMiddleware(urlSanitizer))
 	passkeysHandler := &api.PasskeyHandler{
 		Controller: passkeyCtrl,
 	}
-	accountsJwtAuthAPI.GET("/passkeys", passkeysHandler.GetPasskeys)
-	accountsJwtAuthAPI.PATCH("/passkeys/:passkeyID", passkeysHandler.RenamePasskey)
-	accountsJwtAuthAPI.DELETE("/passkeys/:passkeyID", passkeysHandler.DeletePasskey)
+	passkeyAuthAPI := server.Group("/")
+	passkeyAuthAPI.Use(authMiddleware.TokenOrJWTAuthMiddleware(jwt.ACCOUNTS), rateLimiter.APIRateLimitForUserMiddleware(urlSanitizer))
+	passkeyAuthAPI.GET("/passkeys", passkeysHandler.GetPasskeys)
+	passkeyAuthAPI.PATCH("/passkeys/:passkeyID", passkeysHandler.RenamePasskey)
+	passkeyAuthAPI.DELETE("/passkeys/:passkeyID", passkeysHandler.DeletePasskey)
+
+	accountsJwtAuthAPI := server.Group("/")
+	accountsJwtAuthAPI.Use(authMiddleware.TokenAuthMiddleware(jwt.ACCOUNTS.Ptr()), rateLimiter.APIRateLimitForUserMiddleware(urlSanitizer))
 	accountsJwtAuthAPI.POST("/passkeys/registration/begin", passkeysHandler.BeginRegistration)
 	accountsJwtAuthAPI.POST("/passkeys/registration/finish", passkeysHandler.FinishRegistration)
 

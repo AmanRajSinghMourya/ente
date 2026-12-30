@@ -44,6 +44,7 @@ void main() {
   setUp(() async {
     requests.clear();
     final preferences = await SharedPreferences.getInstance();
+    await preferences.remove(UserService.keyUserDetails);
     await preferences.setBool(UserService.keyHasEnabledTwoFactor, true);
     await preferences.setBool(UserService.kIsEmailMFAEnabled, false);
   });
@@ -156,8 +157,31 @@ void main() {
       findsNothing,
     );
 
-    respondWithProfile({"isEmailMFAEnabled": true, "isTwoFactorEnabled": true});
+    respondWithProfile({
+      "isEmailMFAEnabled": true,
+      "isTwoFactorEnabled": true,
+      "passkeyCount": 2,
+    });
     await tester.pumpAndSettle();
+
+    expect(find.widgetWithText(SettingsItem, "2"), findsOneWidget);
+    expect(
+      find.descendant(
+        of: passkeysRow,
+        matching: find.byIcon(Icons.chevron_right_outlined),
+      ),
+      findsOneWidget,
+    );
+    UserService.instance.getUserDetails().ignore();
+    await tester.pump();
+    respondWithProfile({
+      "isEmailMFAEnabled": true,
+      "isTwoFactorEnabled": true,
+      "passkeyCount": 0,
+    });
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(SettingsItem, l10n.passkeysOff), findsOneWidget);
+    expect(requests, hasLength(2));
 
     expect(
       tester

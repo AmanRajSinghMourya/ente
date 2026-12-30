@@ -104,6 +104,68 @@ pub async fn disable_two_factor(session: &Session) -> Result<()> {
     client::disable_two_factor(&session.api).await
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Passkey {
+    pub id: String,
+    pub friendly_name: String,
+    pub created_at: i64,
+}
+
+pub async fn list_passkeys(session: &Session) -> Result<Vec<Passkey>> {
+    #[derive(Deserialize)]
+    struct Response {
+        #[serde(deserialize_with = "Option::deserialize")]
+        passkeys: Option<Vec<Passkey>>,
+    }
+
+    let response: Response = send_passkey_request(session.api.get("/passkeys"))
+        .await?
+        .json()
+        .await?;
+    let mut passkeys = response.passkeys.unwrap_or_default();
+    passkeys.sort_by_key(|passkey| std::cmp::Reverse(passkey.created_at));
+    Ok(passkeys)
+}
+
+pub async fn rename_passkey(session: &Session, id: &str, friendly_name: &str) -> Result<()> {
+    if !(1..=256).contains(&friendly_name.len()) {
+        return Err(Error::InvalidInput(
+            "Passkey name must be 1 to 256 bytes".into(),
+        ));
+    }
+    send_passkey_request(
+        session
+            .api
+            .patch(&passkey_path(id)?)
+            .query(&[("friendlyName", friendly_name)]),
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn delete_passkey(session: &Session, id: &str) -> Result<()> {
+    send_passkey_request(session.api.delete(&passkey_path(id)?)).await?;
+    Ok(())
+}
+
+fn passkey_path(id: &str) -> Result<String> {
+    let id = Uuid::parse_str(id).map_err(|_| Error::InvalidInput("Invalid passkey ID".into()))?;
+    Ok(format!("/passkeys/{id}"))
+}
+
+async fn send_passkey_request(request: http::RequestBuilder) -> Result<http::SuccessResponse> {
+    request
+        .send()
+        .await?
+        .error_for_code()
+        .await
+        .map_err(|error| match error.status_code() {
+            Some(401) => Error::SessionInvalid,
+            _ => error.into(),
+        })
+}
+
 pub async fn passkey_management_url(session: &Session) -> Result<String> {
     passkey_management_url_with_key(&session.api, &session.recovery_key).await
 }
@@ -271,6 +333,89 @@ mod tests {
             None,
         )
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn manages_passkeys_with_the_session_token() {
+        let mut server = Server::new_async().await;
+        let session = session(server.url());
+        let id = Uuid::new_v4().to_string();
+        let path = format!("/passkeys/{id}");
+        let body = json!({"passkeys": [
+            {"id": Uuid::new_v4(), "friendlyName": "Phone", "createdAt": 1700000000000000_i64},
+            {"id": id, "friendlyName": "Laptop", "createdAt": 1700000000000001_i64}
+        ]});
+        let list = server
+            .mock("GET", "/passkeys")
+            .match_header("x-auth-token", "token")
+            .with_body(body.to_string())
+            .create_async()
+            .await;
+        let name = format!("A & B+{}", "é".repeat(125));
+        let rename = server
+            .mock("PATCH", path.as_str())
+            .match_header("x-auth-token", "token")
+            .match_query(Matcher::UrlEncoded("friendlyName".into(), name.clone()))
+            .create_async()
+            .await;
+        let delete = server
+            .mock("DELETE", path.as_str())
+            .match_header("x-auth-token", "token")
+            .create_async()
+            .await;
+
+        let keys = list_passkeys(&session).await.unwrap();
+        assert_eq!(keys.len(), 2);
+        assert_eq!(keys[0].id, id);
+        assert_eq!(keys[0].friendly_name, "Laptop");
+        rename_passkey(&session, &id, &name).await.unwrap();
+        delete_passkey(&session, &id).await.unwrap();
+        list.assert_async().await;
+        rename.assert_async().await;
+        delete.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn passkey_list_distinguishes_null_from_errors() {
+        let mut server = Server::new_async().await;
+        let session = session(server.url());
+        server
+            .mock("GET", "/passkeys")
+            .with_body(r#"{"passkeys":null}"#)
+            .create_async()
+            .await;
+        assert!(list_passkeys(&session).await.unwrap().is_empty());
+
+        server
+            .mock("GET", "/passkeys")
+            .with_body("{}")
+            .create_async()
+            .await;
+        assert!(list_passkeys(&session).await.is_err());
+
+        server
+            .mock("GET", "/passkeys")
+            .with_status(401)
+            .create_async()
+            .await;
+        assert!(matches!(
+            list_passkeys(&session).await,
+            Err(Error::SessionInvalid)
+        ));
+    }
+
+    #[tokio::test]
+    async fn rejects_invalid_passkey_ids_and_name_lengths() {
+        let session = session("http://localhost".into());
+        let id = Uuid::new_v4().to_string();
+        for result in [
+            rename_passkey(&session, "../invalid", "name").await,
+            delete_passkey(&session, "../invalid").await,
+            rename_passkey(&session, &id, "").await,
+            rename_passkey(&session, &id, &"é".repeat(129)).await,
+        ] {
+            assert!(matches!(result, Err(Error::InvalidInput(_))));
+        }
     }
 
     #[tokio::test]

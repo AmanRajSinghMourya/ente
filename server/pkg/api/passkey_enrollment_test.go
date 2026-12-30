@@ -73,8 +73,8 @@ func newPasskeyEnrollmentTest(t *testing.T) *passkeyEnrollmentTest {
 	f.router.Use(requestid.New())
 	f.router.POST("/users/verify-email", f.handler.VerifyEmail)
 	f.router.GET("/users/accounts-token", am.TokenAuthMiddleware(nil), f.handler.GetAccountsToken)
+	f.router.GET("/passkeys", am.TokenOrJWTAuthMiddleware(jwt.ACCOUNTS), ph.GetPasskeys)
 	protected := f.router.Group("/", am.TokenAuthMiddleware(jwt.ACCOUNTS.Ptr()))
-	protected.GET("/passkeys", ph.GetPasskeys)
 	protected.POST("/passkeys/registration/begin", ph.BeginRegistration)
 	protected.POST("/passkeys/registration/finish", ph.FinishRegistration)
 	f.router.POST("/users/two-factor/passkeys/begin", f.handler.BeginPasskeyAuthenticationCeremony)
@@ -230,6 +230,27 @@ func (f *passkeyEnrollmentTest) authenticate(a *passkeyTestAccount, id []byte) {
 	passkeyTestDecode(f.t, f.sendRequest("POST", "/users/two-factor/passkeys/finish?sessionID="+login.PasskeySessionID+"&ceremonySessionID="+begin.CeremonySessionID, "", req), &result)
 	require.Equal(f.t, a.id, result.ID)
 	require.NotEmpty(f.t, f.accountsToken(a, result.EncryptedToken))
+}
+
+func TestPasskeyManagementAuth(t *testing.T) {
+	f := newPasskeyEnrollmentTest(t)
+	a := f.account("management@example.com")
+	for _, app := range []ente.App{ente.Photos, ente.Auth, ente.Locker, ente.Space} {
+		token := uuid.NewString()
+		require.NoError(t, f.handler.UserController.UserAuthRepo.AddToken(a.id, app, token, "127.0.0.1", "passkey-test"))
+		for _, tt := range []struct {
+			method, path string
+			status       int
+		}{
+			{"GET", "/passkeys", http.StatusOK},
+			{"POST", "/passkeys/registration/begin", http.StatusUnauthorized},
+			{"POST", "/passkeys/registration/finish", http.StatusUnauthorized},
+		} {
+			req := httptest.NewRequest(tt.method, tt.path, nil)
+			req.Header.Set("X-Client-Package", "io.ente."+string(app))
+			require.Equal(t, tt.status, f.sendRequest(tt.method, tt.path, token, req).Code, "%s %s", app, tt.path)
+		}
+	}
 }
 
 func TestPasskeyEnrollmentPersistence(t *testing.T) {

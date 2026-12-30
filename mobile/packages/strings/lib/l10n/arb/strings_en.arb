@@ -125,6 +125,7 @@
   "addAlbumWidgetPrompt": "Add an album widget to your home screen to customize it here.",
   "addANameAndPhoto": "Add a name and photo",
   "addAnyway": "Add anyway",
+  "addAPasskey": "Add a passkey",
   "addCode": "Add code",
   "addedAMemoryTo": "added a memory to {albumName}",
   "@addedAMemoryTo": {
@@ -1121,6 +1122,16 @@
   },
   "deleteNotSupportedForSharedFiles": "Delete is not supported for shared files",
   "deleteOnDeviceFiles": "Delete on device files",
+  "deletePasskeyQuestion": "Delete passkey?",
+  "deletePasskeyWarning": "You won’t be able to log in with “{name}”.",
+  "@deletePasskeyWarning": {
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "MacBook Pro"
+      }
+    }
+  },
   "deletePhotos": "Delete photos",
   "deletePhotosWithSize": "Delete {count} photos ({size})",
   "@deletePhotosWithSize": {
@@ -2969,6 +2980,8 @@
     "description": "Search result label for files that do not have a manual location tag"
   },
   "noMatchesFound": "No matches found!",
+  "noPasskeysYet": "No passkeys yet",
+  "noPasskeysDescription": "Use Face ID, Touch ID or a security key as your second factor when you log in.",
   "noPaymentAppFound": "No payment app found",
   "noPhotosFoundHere": "No photos found here",
   "noRecoveryKeyNoDecryption": "Due to the nature of our end-to-end encryption protocol, your data cannot be decrypted without your password or recovery key",
@@ -3136,6 +3149,15 @@
     }
   },
   "passkey": "Passkey",
+  "passkeyAdded": "Added {date}",
+  "@passkeyAdded": {
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "example": "12 Mar 2026"
+      }
+    }
+  },
   "passkeyAuthTitle": "Passkey verification",
   "@passkeyAuthTitle": {
     "description": "Passkey authentication title"
@@ -3144,10 +3166,14 @@
   "@passKeyPendingVerification": {
     "description": "Message when passkey verification is pending"
   },
+  "passkeyLimitReached": "You’ve reached the limit of 10 passkeys. Delete one to add another.",
   "passkeys": "Passkeys",
   "@passkeys": {
     "description": "Settings row label for passkeys under two-factor authentication"
   },
+  "passkeysAddedInBrowser": "Passkeys are added in your browser.",
+  "passkeysDescription": "You can add up to 10 passkeys. New passkeys are added in your browser.",
+  "passkeysOff": "Off",
   "password": "Password",
   "@password": {
     "description": "Password field label"
@@ -3707,6 +3733,7 @@
   "renameAlbum": "Rename album",
   "renameCollection": "Rename collection",
   "renameFile": "Rename file",
+  "renamePasskey": "Rename passkey",
   "renewsOn": "Subscription renews on {endDate}",
   "@renewsOn": {
     "placeholders": {

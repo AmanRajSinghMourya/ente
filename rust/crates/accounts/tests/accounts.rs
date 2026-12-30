@@ -7,6 +7,7 @@ use ente_accounts::{
     AccountsClient, AccountsClientConfig, ChangePasswordParams, CheckSessionValidityParams, Error,
     SessionValidity, TwoFactorSetup,
     auth::{SrpSession, derive_kek, derive_srp_login_key},
+    details,
     lifecycle::{change_password, check_session_validity},
     login::{
         LoginFlow, LoginResult, LoginStep, recover_account, unlock, unlock_password_for_login,
@@ -15,8 +16,9 @@ use ente_accounts::{
     models::TwoFactorType,
     pq::request_pq_key,
     security::{
-        EmailMfaStatus, change_email, disable_two_factor, enable_two_factor, get_email_mfa_status,
-        passkey_management_url, set_email_mfa, setup_srp, setup_two_factor,
+        EmailMfaStatus, change_email, delete_passkey, disable_two_factor, enable_two_factor,
+        get_email_mfa_status, list_passkeys, passkey_management_url, rename_passkey, set_email_mfa,
+        setup_srp, setup_two_factor,
     },
 };
 use ente_core::{b64, crypto::SecretVec};
@@ -376,6 +378,24 @@ async fn run_security_settings(museum: &Museum) -> TestResult {
     let account = create_account(endpoint, "security").await?;
     let session = fixture_session(endpoint, &account)?;
     let client = accounts_client(endpoint).with_auth_token(account.auth_token.clone());
+    assert!(list_passkeys(&session).await?.is_empty());
+    let id = Uuid::new_v4().to_string();
+    museum.execute_sql(&format!(
+        "INSERT INTO passkeys (id, user_id, friendly_name) VALUES ('{id}', {}, 'Phone');
+         INSERT INTO passkey_credentials (passkey_id, credential_id, public_key, attestation_type,
+             authenticator_transports, credential_flags, authenticator)
+         VALUES ('{id}', '{id}', '', 'none', '', '{{}}', '{{}}')",
+        account.user_id
+    ))?;
+    let profile = details::get(&session).await?.profile_data.unwrap();
+    assert_eq!(profile.passkey_count, Some(1));
+    rename_passkey(&session, &id, "Work & home").await?;
+    let keys = list_passkeys(&session).await?;
+    assert_eq!(keys[0].id, id);
+    assert_eq!(keys[0].friendly_name, "Work & home");
+    delete_passkey(&session, &id).await?;
+    assert!(list_passkeys(&session).await?.is_empty());
+
     let first_step = |email: String| async move {
         LoginFlow::prepare(&accounts_client(endpoint), email)
             .await
@@ -510,6 +530,10 @@ async fn run_security_settings(museum: &Museum) -> TestResult {
     assert_eq!(login.secrets.master_key, account.master_key);
 
     client.logout().await?;
+    assert!(matches!(
+        list_passkeys(&session).await,
+        Err(Error::SessionInvalid)
+    ));
     assert!(matches!(
         enable_two_factor(&session, &setup.secret_code, "invalid").await,
         Err(Error::SessionInvalid)

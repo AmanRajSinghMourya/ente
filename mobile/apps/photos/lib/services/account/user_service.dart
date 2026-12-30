@@ -4,6 +4,7 @@ import "dart:io";
 import 'package:dio/dio.dart';
 import 'package:ente_account_settings/account_settings.dart';
 import "package:ente_base/models/accounts.dart";
+import "package:ente_frb/accounts.dart" show Passkey;
 import "package:ente_pure_utils/ente_pure_utils.dart";
 import "package:ente_strings/ente_strings.dart";
 import 'package:ente_ui/components/buttons/resend_code_button.dart';
@@ -259,22 +260,25 @@ class UserService {
     if (_config.getEmail() != email) {
       throw const AccountsError.sessionExpired();
     }
+    final previousCount = getCachedUserDetails()?.profileData?.passkeyCount;
     final userDetails = UserDetails.fromJson(json);
     await _preferences.setString(keyUserDetails, userDetails.toJson());
 
     final profile = userDetails.profileData;
+    var changed = previousCount != profile?.passkeyCount;
     if (profile != null) {
       final twoFactor = profile.isTwoFactorEnabled;
-      final changed =
+      changed =
+          changed ||
           hasEmailMFAEnabled() != profile.isEmailMFAEnabled ||
           (twoFactor != null && hasEnabledTwoFactor() != twoFactor);
       await _preferences.setBool(kIsEmailMFAEnabled, profile.isEmailMFAEnabled);
       if (twoFactor != null) {
         await _setTwoFactor(twoFactor);
       }
-      if (changed) {
-        Bus.instance.fire(UserDetailsChangedEvent());
-      }
+    }
+    if (changed) {
+      Bus.instance.fire(UserDetailsChangedEvent());
     }
     final serverEmail = userDetails.email.trim().toLowerCase();
     if (serverEmail != _config.getEmail()) {
@@ -605,6 +609,24 @@ class UserService {
       ),
     );
     await _saveUnlockedAccount(result);
+  }
+
+  Future<List<Passkey>> listPasskeys() =>
+      _withCurrentAccount(AccountSettings.instance.host.session().listPasskeys);
+
+  Future<void> renamePasskey(String id, String friendlyName) =>
+      _withCurrentAccount(
+        () => AccountSettings.instance.host.session().renamePasskey(
+          id: id,
+          friendlyName: friendlyName,
+        ),
+      );
+
+  Future<void> deletePasskey(String id) async {
+    await _withCurrentAccount(
+      () => AccountSettings.instance.host.session().deletePasskey(id: id),
+    );
+    getUserDetails().ignore();
   }
 
   Future<String> passkeyManagementUrl() => _withCurrentAccount(

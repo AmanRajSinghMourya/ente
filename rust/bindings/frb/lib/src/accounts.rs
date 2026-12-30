@@ -6,7 +6,7 @@ pub mod types;
 pub use types::{AccountsClient, AccountsClientConfig, AccountsError};
 
 use crate::session::Session;
-use types::{KeyAttributes, PqKeyAttributes, TwoFactorSecret};
+use types::{KeyAttributes, Passkey, PqKeyAttributes, TwoFactorSecret};
 
 #[frb(sync)]
 pub fn create_accounts_client(
@@ -99,6 +99,28 @@ impl Session {
         key_attributes: KeyAttributes,
     ) -> Result<(), AccountsError> {
         security::setup_srp(self.as_ref(), &password, &key_attributes)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn list_passkeys(&self) -> Result<Vec<Passkey>, AccountsError> {
+        security::list_passkeys(self.as_ref())
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn rename_passkey(
+        &self,
+        id: String,
+        friendly_name: String,
+    ) -> Result<(), AccountsError> {
+        security::rename_passkey(self.as_ref(), &id, &friendly_name)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn delete_passkey(&self, id: String) -> Result<(), AccountsError> {
+        security::delete_passkey(self.as_ref(), &id)
             .await
             .map_err(Into::into)
     }

@@ -20,7 +20,7 @@ func TestReservedCustomDomainCanonicalization(t *testing.T) {
 	}
 }
 
-func TestPreviewUploadV2Rollout(t *testing.T) {
+func TestServerAPIFlags(t *testing.T) {
 	testutil.WithServerRoot(t)
 	db := testutil.RequireTestDB(t)
 	testutil.ResetTables(t, db)
@@ -40,6 +40,7 @@ func TestPreviewUploadV2Rollout(t *testing.T) {
 		ctx.Request.Header.Set("X-Auth-User-ID", strconv.FormatInt(userID, 10))
 		response, err := controller.GetFeatureFlags(ctx)
 		require.NoError(t, err)
+		require.NotZero(t, response.ServerApiFlag&ente.PasskeyManagement)
 		return response.ServerApiFlag
 	}
 
