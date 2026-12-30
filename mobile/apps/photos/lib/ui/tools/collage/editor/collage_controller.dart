@@ -3,6 +3,8 @@ import "package:photos/models/file/file.dart";
 import "package:photos/ui/tools/collage/editor/collage_document.dart";
 import "package:photos/ui/tools/collage/editor/collage_layout.dart";
 
+const _fallbackPhotoAspect = 3 / 4;
+
 class CollageController extends ChangeNotifier {
   CollageController(List<EnteFile> files)
     : _history = [
@@ -68,6 +70,31 @@ class CollageController extends ChangeNotifier {
     _commit(document.copyWith(layout: layout));
   }
 
+  void setStyle(CollageStyle style) {
+    final current = document;
+    if (current.style == style) return;
+    var photos = current.photos;
+    if (style != CollageStyle.none) {
+      final order = style.photoOrder(_ratios(photos), current.shape);
+      photos = [for (final index in order) photos[index]];
+    }
+    _commit(
+      current.copyWith(
+        style: style,
+        frame: style.frame,
+        flip: 0,
+        photos: photos,
+        layout: current.layout.isStrip
+            ? CollageLayout.initial(photos.length, current.shape)
+            : current.layout.adapted(current.shape, _ratios(photos)),
+      ),
+    );
+  }
+
+  void setFlip(int flip) {
+    if (document.flip != flip) _commit(document.copyWith(flip: flip));
+  }
+
   bool get isSliding => _slide != null;
   CollageFrame get frame => _slide ?? document.frame;
 
@@ -120,10 +147,16 @@ class CollageController extends ChangeNotifier {
     _setPhotos(photos);
   }
 
-  void crop(int index, CollagePhoto photo) {
-    final original = document.photos[index];
-    if (photo.focus == original.focus && photo.zoom == original.zoom) return;
-    _setPhotos([...document.photos]..[index] = photo);
+  void commitCrop() {
+    final photos = _heldPhotos;
+    if (photos == null) return;
+    for (final (index, photo) in photos.indexed) {
+      final original = document.photos[index];
+      if (photo.focus != original.focus || photo.zoom != original.zoom) {
+        _setPhotos(photos);
+        return;
+      }
+    }
   }
 
   void _setPhotos(List<CollagePhoto> photos) {
@@ -180,7 +213,9 @@ class CollageController extends ChangeNotifier {
     final file = photo.file;
     final aspect =
         _aspects[file] ??
-        (file.width > 0 && file.height > 0 ? file.width / file.height : 0.75);
+        (file.width > 0 && file.height > 0
+            ? file.width / file.height
+            : _fallbackPhotoAspect);
     return photo.turns.isOdd ? 1 / aspect : aspect;
   }).toList();
 }

@@ -3,6 +3,9 @@ import "dart:ui";
 
 import "package:photos/ui/tools/collage/editor/collage_document.dart";
 
+const _maxZoom = 4.0;
+const _cropToleranceSquared = 1e-12;
+
 void paintCollagePhoto(
   Canvas canvas,
   Rect rect,
@@ -36,7 +39,7 @@ CollagePhoto reframePhoto(
   required double zoom,
 }) {
   final before = _Crop(photo, image, cell);
-  final nextZoom = zoom.clamp(1.0, 4.0);
+  final nextZoom = zoom.clamp(1.0, _maxZoom);
   final nextScale = before.scale * nextZoom / photo.zoom;
   final center = cell.center(Offset.zero);
   final target =
@@ -45,7 +48,7 @@ CollagePhoto reframePhoto(
       (to - center) / nextScale;
   final clamped = before.clamp(target, nextScale);
   if (photo.zoom == nextZoom &&
-      (clamped - before.center).distanceSquared < 1e-12) {
+      (clamped - before.center).distanceSquared < _cropToleranceSquared) {
     return photo;
   }
   return CollagePhoto(

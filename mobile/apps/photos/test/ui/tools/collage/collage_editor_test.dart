@@ -13,6 +13,7 @@ import "package:photos/ui/tools/collage/editor/collage_canvas.dart";
 import "package:photos/ui/tools/collage/editor/collage_controller.dart";
 import "package:photos/ui/tools/collage/editor/collage_editor_page.dart";
 import "package:photos/ui/tools/collage/editor/collage_layout.dart";
+import "package:photos/ui/tools/collage/editor/collage_style_icon.dart";
 
 import "collage_test_support.dart";
 
@@ -76,6 +77,105 @@ void _tests() {
     expect(editor.canRedo, isTrue);
   });
 
+  testWidgets("styles clear photo selection and cycle through layouts", (
+    tester,
+  ) async {
+    final editor = await open(tester);
+    Future<void> tap(Finder target) async {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.bySemanticsLabel("Photo 1 of 5"));
+    await tap(find.text("Style"));
+    expect(editor.document.style, CollageStyle.torn);
+    expect(find.text("Save"), findsOneWidget);
+    await tap(find.bySemanticsLabel("Stamps"));
+    await tap(find.text("Layout"));
+    expect(editor.document.flip, 1);
+    await tap(find.bySemanticsLabel("Layout 2"));
+    expect(find.text("Outer"), findsNothing);
+    await tap(find.byTooltip("Undo"));
+    expect(editor.document.flip, 0);
+    await tap(find.byTooltip("Undo"));
+    await tap(find.bySemanticsLabel("Layout 1"));
+    expect(find.text("Inner"), findsOneWidget);
+    expect(find.text("Color"), findsNothing);
+    await tap(find.byTooltip("Redo"));
+    expect(editor.document.style, CollageStyle.stamps);
+    expect(find.text("Back"), findsNothing);
+  });
+
+  testWidgets("Grain layout thumbnails keep the 9:16 canvas ratio", (
+    tester,
+  ) async {
+    final editor = await open(tester, count: 7);
+    editor.setShape(CollageShape.story);
+    editor.setStyle(CollageStyle.grain);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Layout"));
+    await tester.pumpAndSettle();
+
+    final thumbnail = tester.getSize(find.byType(CollageStyleIcon).first);
+    expect(thumbnail.aspectRatio, editor.document.ratio);
+  });
+
+  testWidgets("Torn paper puts the second photo over a fixed background", (
+    tester,
+  ) async {
+    final editor = await open(tester, count: 2);
+    await tester.tap(find.text("Style"));
+    await tester.pumpAndSettle();
+    final print = find.bySemanticsLabel("Photo 2 of 2");
+    await tester.tap(print);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip("Rotate"));
+    await tester.pumpAndSettle();
+    expect(editor.document.photos.first.turns, 0);
+    expect(editor.document.photos.last.turns, 1);
+    await tester.tap(find.text("Layout"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel("Layout 1"));
+    await tester.pumpAndSettle();
+    expect(find.text("Outer"), findsOneWidget);
+    expect(find.text("Inner"), findsNothing);
+    expect(find.text("Color"), findsNothing);
+  });
+
+  testWidgets(
+    "Torn paper keeps the arrangement when returning to three photos",
+    (tester) async {
+      final editor = await open(tester, count: 3);
+      editor.setStyle(CollageStyle.torn);
+      editor.setFlip(1);
+      final third = editor.document.photos.last;
+      editor.remove(2);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text("Layout"));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel("Layout 1"));
+      await tester.pumpAndSettle();
+      expect(find.text("Outer"), findsOneWidget);
+      editor.add([third.file]);
+      expect(editor.document.flip, 1);
+    },
+  );
+
+  testWidgets("a selected photo survives resizing past the canvas height", (
+    tester,
+  ) async {
+    final editor = await open(tester);
+    editor.setStyle(CollageStyle.stamps);
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel("Photo 3 of 5"));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(844, 230);
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(844, 390);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip("Rotate"), findsOneWidget);
+  });
+
   testWidgets("a pinch across cell boundaries ends on the last pointer", (
     tester,
   ) async {
@@ -113,6 +213,35 @@ void _tests() {
     expect(editor.canUndo, isFalse);
     expect(editor.document.photos.first.zoom, 1);
   });
+
+  testWidgets(
+    "Save keeps a held pinch as one edit when the touch is cancelled",
+    (tester) async {
+      final editor = await open(tester, count: 2);
+      editor.updateAspect(editor.document.photos.last.file, 1);
+      final center = tester.getCenter(find.bySemanticsLabel("Photo 2 of 2"));
+      final a = await tester.startGesture(center - const Offset(18, 0));
+      final b = await tester.startGesture(center + const Offset(18, 0));
+      await a.moveBy(const Offset(-24, 0));
+      await b.moveBy(const Offset(24, 0));
+      await tester.pump();
+      await a.up();
+      final crop = editor.preview.photos.last;
+      expect(crop.zoom, greaterThan(1));
+      expect(editor.canUndo, isFalse);
+
+      await tester.tap(find.text("Save"));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(editor.preview.photos.last, same(crop));
+      await b.up();
+      editor.undo();
+      expect(editor.document.photos.last.zoom, 1);
+      expect(editor.canUndo, isFalse);
+      editor.redo();
+      expect(editor.document.photos.last, same(crop));
+    },
+  );
 
   testWidgets(
     "a late photo size waits for the last finger of a smart-layout pinch",

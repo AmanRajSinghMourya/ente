@@ -11,6 +11,8 @@ class CollageDocument {
     required this.layout,
     this.shape = CollageShape.square,
     this.frame = defaultCollageFrame,
+    this.style = CollageStyle.none,
+    this.flip = 0,
   }) : assert(photos.length == layout.cells.length),
        photos = List.unmodifiable(photos);
 
@@ -18,19 +20,30 @@ class CollageDocument {
   final CollageLayout layout;
   final CollageShape shape;
   final CollageFrame frame;
+  final CollageStyle style;
+  final int flip;
 
   double get ratio => layout.ratio(shape, frame);
+  bool get hasSpacing => style != CollageStyle.torn || photos.length > 2;
+
+  CollageGeometry geometry(Size size) => style == CollageStyle.none
+      ? layout.geometry(size, frame)
+      : style.geometry(photos.length, size, flip, frame);
 
   CollageDocument copyWith({
     List<CollagePhoto>? photos,
     CollageLayout? layout,
     CollageShape? shape,
     CollageFrame? frame,
+    CollageStyle? style,
+    int? flip,
   }) => CollageDocument(
     photos: photos ?? this.photos,
     layout: layout ?? this.layout,
     shape: shape ?? this.shape,
     frame: frame ?? this.frame,
+    style: style ?? this.style,
+    flip: flip ?? this.flip,
   );
 }
 

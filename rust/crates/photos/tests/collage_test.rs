@@ -1,4 +1,4 @@
-use ente_photos::collage::{Frame, LayoutKind, choices, resolve};
+use ente_photos::collage::{Frame, LayoutKind, Mat, Style, choices, resolve};
 
 #[test]
 fn layout_browser_matches_all_182_reference_choices() -> Result<(), &'static str> {
@@ -129,4 +129,110 @@ fn missing_dimensions_fall_back_to_fixed_layouts() -> Result<(), &'static str> {
         );
     }
     Ok(())
+}
+
+const STYLES: [Style; 4] = [Style::Torn, Style::Stamps, Style::Magnets, Style::Grain];
+const TORN_FRAME: Frame = Frame {
+    outer: 50,
+    inner: 0,
+    corners: 0,
+};
+
+#[test]
+fn styles_offer_all_375_reference_variants() {
+    let mut variants = 0;
+    for style in STYLES {
+        for count in 2..=9 {
+            for height in [1080.0, 1350.0, 1920.0] {
+                let ratio = 1080.0 / height;
+                let flips = style.flips(count, ratio);
+                if style == Style::Torn && count == 2 {
+                    assert_eq!(flips, [0]);
+                } else {
+                    assert_eq!(flips, [0, 1, 2, 3]);
+                }
+                for flip in flips {
+                    let scene = style.geometry(count, 1080.0, height, flip, TORN_FRAME);
+                    assert_eq!(scene.cells.len(), count);
+                    for cell in &scene.cells {
+                        let bounds = cell.bounds;
+                        assert!(bounds.left < bounds.right && bounds.top < bounds.bottom);
+                        assert!(bounds.left >= 0.0 && bounds.right <= 1080.0);
+                        assert!(bounds.top >= 0.0 && bounds.bottom <= height);
+                    }
+                    assert_eq!(scene.postmark.is_some(), style == Style::Stamps);
+                    assert_eq!(scene.grain.is_some(), style == Style::Grain);
+                    assert_eq!(!scene.magnets.is_empty(), style == Style::Magnets);
+                    variants += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(variants, 375);
+}
+
+#[test]
+fn matching_photo_shapes_preserves_the_torn_background() {
+    let aspects = [1.0, 960.0 / 1931.0, 1.0, 1800.0 / 895.0, 1.0, 1.0];
+    let cases = [
+        (Style::Torn, [0, 2, 1, 4, 3, 5]),
+        (Style::Stamps, [4, 0, 2, 3, 1, 5]),
+        (Style::Magnets, [0, 3, 2, 4, 1, 5]),
+        (Style::Grain, [0, 1, 2, 4, 3, 5]),
+    ];
+    for (style, order) in cases {
+        assert_eq!(style.photo_order(&aspects, 0.8), order);
+    }
+}
+
+#[test]
+fn torn_spacing_keeps_the_same_cutouts_until_the_border_is_removed() {
+    let paper = |outer| {
+        Style::Torn.geometry(
+            6,
+            1080.0,
+            1350.0,
+            0,
+            Frame {
+                outer,
+                inner: 100,
+                corners: 100,
+            },
+        )
+    };
+    let scene = paper(100);
+    let mats: Vec<_> = scene.cells.iter().map(|c| c.mat).collect();
+    assert_eq!(
+        mats,
+        [
+            Mat::None,
+            Mat::Wide,
+            Mat::Square,
+            Mat::Wide,
+            Mat::Wide,
+            Mat::Round
+        ]
+    );
+    assert!(
+        paper(0)
+            .cells
+            .iter()
+            .all(|c| c.mat == Mat::None && c.pad == 0.0)
+    );
+}
+
+#[test]
+fn unsupported_sizes_return_no_styles() {
+    for style in STYLES {
+        for count in [0, 1, 10] {
+            assert!(style.flips(count, 1.0).is_empty());
+            assert!(style.photo_order(&vec![1.0; count], 1.0).is_empty());
+            assert!(
+                style
+                    .geometry(count, 1080.0, 1080.0, 0, TORN_FRAME)
+                    .cells
+                    .is_empty()
+            );
+        }
+    }
 }

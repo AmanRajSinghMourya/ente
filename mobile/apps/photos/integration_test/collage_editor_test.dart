@@ -14,6 +14,7 @@ import "package:photos/src/rust/frb_generated.dart";
 import "package:photos/ui/tools/collage/editor/collage_canvas.dart";
 import "package:photos/ui/tools/collage/editor/collage_editor_page.dart";
 import "package:photos/ui/tools/collage/editor/collage_export.dart";
+import "package:photos/ui/tools/collage/editor/collage_layout.dart";
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -22,9 +23,7 @@ void main() {
     await EntePhotosRust.init();
   });
 
-  testWidgets("undoing rotation keeps the 9:16 collage in the JPEG", (
-    tester,
-  ) async {
+  testWidgets("export plain and styled 9:16 JPEGs after undo", (tester) async {
     final directory = await (await getTemporaryDirectory()).createTemp(
       "collage-",
     );
@@ -81,6 +80,19 @@ void main() {
     final bottom = jpeg.getPixel(1152, 3072);
     expect(top.r - top.b, greaterThan(240));
     expect(bottom.b - bottom.r, greaterThan(240));
+    for (final style in CollageStyle.values.skip(1)) {
+      await tester.tap(find.text("Style"));
+      await tester.pumpAndSettle();
+      final document = controller.document;
+      expect(document.style, style);
+      final styled = img.decodeJpg(await exportCollage(document))!;
+      expect(styled.width, jpeg.width);
+      expect(styled.height, jpeg.height);
+      final cells = document.geometry(const Size(2304, 4096)).cells;
+      final point = cells.last.rect.center;
+      final pixel = styled.getPixel(point.dx.round(), point.dy.round());
+      expect(pixel.b, greaterThan(pixel.r), reason: style.name);
+    }
     expect(tester.takeException(), isNull);
   });
 }

@@ -38,10 +38,116 @@ extension CollageFrameGeometry on CollageFrame {
       );
 }
 
-typedef CollageGeometry = ({
-  BorderRadius pageCorners,
-  List<({Rect rect, BorderRadius corners})> cells,
-});
+enum CollageStyle {
+  none(null, collageWhite),
+  torn(rust.Style.torn, Color(0xFF8AA0A4)),
+  stamps(rust.Style.stamps, Color(0xFFB2BE94)),
+  magnets(rust.Style.magnets, Color(0xFFF1B83E)),
+  grain(rust.Style.grain, Color(0xFFFFFEFA));
+
+  const CollageStyle(this._style, this._color);
+
+  final rust.Style? _style;
+  final Color _color;
+
+  bool get hasFrame => this == none || this == torn;
+
+  CollageFrame get frame => this == torn
+      ? (outer: 50, inner: 0, corners: 0, color: _color)
+      : defaultCollageFrame.copyWith(color: _color);
+
+  List<int> photoOrder(List<double> aspects, CollageShape shape) => rust
+      .collagePhotoOrder(style: _style!, aspects: aspects, ratio: shape.ratio);
+
+  List<int> flips(int count, CollageShape shape) =>
+      rust.collageFlips(style: _style!, count: count, ratio: shape.ratio);
+
+  CollageGeometry geometry(int count, Size size, int flip, CollageFrame frame) {
+    final geometry = rust.collageStyleGeometry(
+      style: _style!,
+      count: count,
+      width: size.width,
+      height: size.height,
+      flip: flip,
+      frame: frame._frame,
+    );
+    final grain = geometry.grain;
+    return CollageGeometry(
+      size: size,
+      cells: [
+        for (final (index, cell) in geometry.cells.indexed)
+          CollageCell(
+            rect: _rect(cell.bounds),
+            corners: BorderRadius.circular(cell.radius),
+            angle: cell.angle,
+            mat: cell.mat,
+            pad: cell.pad,
+            isPage: this == torn && index == 0,
+          ),
+      ],
+      magnets: [
+        for (final magnet in geometry.magnets)
+          (
+            rect: _rect(magnet.bounds),
+            color: Color(magnet.color),
+            dome: magnet.dome,
+          ),
+      ],
+      grain: grain == null
+          ? null
+          : (
+              bars: _rect(grain.bars),
+              upper: _rect(grain.upper),
+              lower: _rect(grain.lower),
+              ball: _rect(grain.ball),
+              slice: _rect(grain.slice),
+            ),
+      postmark: geometry.postmark == null ? null : _rect(geometry.postmark!),
+    );
+  }
+}
+
+typedef CollageMat = rust.Mat;
+
+class CollageCell {
+  const CollageCell({
+    required this.rect,
+    required this.corners,
+    this.angle = 0,
+    this.mat = CollageMat.none,
+    this.pad = 0,
+    this.isPage = false,
+  });
+
+  final Rect rect;
+  final BorderRadius corners;
+  final double angle;
+  final CollageMat mat;
+  final double pad;
+  final bool isPage;
+
+  Rect get paper => rect.inflate(pad);
+}
+
+class CollageGeometry {
+  const CollageGeometry({
+    required this.size,
+    required this.cells,
+    this.pageCorners = BorderRadius.zero,
+    this.magnets = const [],
+    this.grain,
+    this.postmark,
+  });
+
+  final Size size;
+  final List<CollageCell> cells;
+  final BorderRadius pageCorners;
+  final List<({Rect rect, Color color, int dome})> magnets;
+  final ({Rect bars, Rect upper, Rect lower, Rect ball, Rect slice})? grain;
+  final Rect? postmark;
+
+  double get unit => size.width / 1080;
+}
 
 Rect _rect(rust.Cell cell) =>
     Rect.fromLTRB(cell.left, cell.top, cell.right, cell.bottom);
@@ -119,11 +225,12 @@ class CollageLayout {
       width: size.width,
       height: size.height,
     );
-    return (
+    return CollageGeometry(
+      size: size,
       pageCorners: BorderRadius.circular(geometry.pageRadius),
       cells: [
         for (final cell in geometry.cells)
-          (
+          CollageCell(
             rect: _rect(cell.bounds),
             corners: BorderRadius.only(
               topLeft: Radius.circular(cell.topLeft),

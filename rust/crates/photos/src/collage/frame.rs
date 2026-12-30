@@ -1,5 +1,9 @@
 use super::{Cell, Layout, LayoutKind};
 
+const MAX_SPACING_FRACTION: f64 = 0.08;
+const MAX_RADIUS_FRACTION: f64 = 0.2;
+const EDGE_TOLERANCE: f64 = 0.002;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Frame {
     pub outer: u8,
@@ -35,7 +39,7 @@ impl Layout {
         let side = width.min(height);
         let margin = side * frame.margin();
         let gap = side * frame.gap();
-        let radius = side * (f64::from(frame.corners) * 0.2 / 100.0);
+        let radius = side * (f64::from(frame.corners) * MAX_RADIUS_FRACTION / 100.0);
         let width = width - 2.0 * margin + gap;
         let height = height - 2.0 * margin + gap;
         let corner = |outer| if gap > 0.0 || outer { radius } else { 0.0 };
@@ -43,10 +47,10 @@ impl Layout {
             .cells
             .iter()
             .map(|cell| {
-                let left = cell.left < 0.002;
-                let top = cell.top < 0.002;
-                let right = cell.right > 0.998;
-                let bottom = cell.bottom > 0.998;
+                let left = cell.left < EDGE_TOLERANCE;
+                let top = cell.top < EDGE_TOLERANCE;
+                let right = cell.right > 1.0 - EDGE_TOLERANCE;
+                let bottom = cell.bottom > 1.0 - EDGE_TOLERANCE;
                 FramedCell {
                     bounds: Cell {
                         left: margin + cell.left * width,
@@ -70,10 +74,10 @@ impl Layout {
 
 impl Frame {
     fn margin(self) -> f64 {
-        f64::from(self.outer) * 0.08 / 100.0
+        f64::from(self.outer) * MAX_SPACING_FRACTION / 100.0
     }
 
     fn gap(self) -> f64 {
-        f64::from(self.inner) * 0.08 / 100.0
+        f64::from(self.inner) * MAX_SPACING_FRACTION / 100.0
     }
 }

@@ -82,7 +82,7 @@ class _CollageEditorPageState extends State<CollageEditorPage> {
                 ),
                 CollageToolbar(
                   controller: _controller,
-                  onOpenFrame: () => _select(null),
+                  onClearSelection: () => _select(null),
                   onAdd: count < collageMaxPhotos ? () => _pick() : null,
                 ),
               ],
@@ -193,6 +193,7 @@ class _CollageEditorPageState extends State<CollageEditorPage> {
   Future<void> _save() async {
     if (_saving) return;
     final document = _controller.preview;
+    _controller.commitCrop();
     setState(() => _saving = true);
     try {
       await saveCollage(

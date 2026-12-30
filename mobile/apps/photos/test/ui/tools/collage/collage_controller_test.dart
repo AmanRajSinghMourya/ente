@@ -28,7 +28,9 @@ void _tests() {
       focus: const Offset(.7, .3),
       zoom: 2,
     );
-    controller.crop(0, cropped);
+    controller.holdLayout();
+    controller.previewCrop(0, cropped);
+    controller.commitCrop();
     controller.rotate(0);
     controller.swap(0, 2);
     final swapped = controller.document.photos.last;
@@ -63,6 +65,41 @@ void _tests() {
     expect(controller.canUndo, isFalse);
     controller.redo();
     expect(controller.document.photos[1].turns, 1);
+  });
+
+  test("a style changes the order, strip and frame in one undo step", () {
+    controller.add(files.sublist(3, 6));
+    controller.setShape(CollageShape.portrait45);
+    controller.setLayout(controller.layouts.last);
+    controller.commitFrame(controller.frame.copyWith(corners: 55));
+    controller.holdLayout();
+    controller.previewCrop(0, CollagePhoto(files.first, zoom: 2));
+    controller.commitCrop();
+    controller.updateAspect(files[1], 960 / 1931);
+    controller.updateAspect(files[3], 1800 / 895);
+    for (final i in [0, 2, 4, 5]) {
+      controller.updateAspect(files[i], 1);
+    }
+    final strip = controller.document;
+    expect(strip.layout.isStrip, isTrue);
+    controller.setStyle(CollageStyle.stamps);
+    final stamps = controller.document;
+    expect(stamps.photos[1], same(strip.photos.first));
+    expect(stamps.photos[1].zoom, 2);
+    expect(stamps.layout.isStrip, isFalse);
+    expect(stamps.frame, CollageStyle.stamps.frame);
+    controller.setStyle(CollageStyle.stamps);
+    controller.undo();
+    expect(controller.document, same(strip));
+    controller.redo();
+    expect(controller.document, same(stamps));
+    controller.setFlip(2);
+    expect(controller.document.photos, stamps.photos);
+    controller.setStyle(CollageStyle.none);
+    expect(controller.document.frame, defaultCollageFrame);
+    expect(controller.document.flip, 0);
+    controller.undo();
+    expect(controller.document.flip, 2);
   });
 
   test("a slider returning to the original frame preserves redo", () {

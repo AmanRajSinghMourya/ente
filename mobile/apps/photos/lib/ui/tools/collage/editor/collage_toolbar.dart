@@ -7,29 +7,43 @@ import "package:photos/ui/tools/collage/collage_common_widgets.dart";
 import "package:photos/ui/tools/collage/editor/collage_controller.dart";
 import "package:photos/ui/tools/collage/editor/collage_frame_panel.dart";
 import "package:photos/ui/tools/collage/editor/collage_layout.dart";
+import "package:photos/ui/tools/collage/editor/collage_style_icon.dart";
 import "package:photos/ui/tools/editor/image_editor/circular_icon_button.dart";
 
 class CollageToolbar extends StatefulWidget {
   const CollageToolbar({
     required this.controller,
-    required this.onOpenFrame,
+    required this.onClearSelection,
     required this.onAdd,
     super.key,
   });
 
   final CollageController controller;
-  final VoidCallback onOpenFrame;
+  final VoidCallback onClearSelection;
   final VoidCallback? onAdd;
 
   @override
   State<CollageToolbar> createState() => _CollageToolbarState();
 }
 
-enum _Panel { shape, layout, frame }
+enum _Panel { shape, style, layout, frame }
 
 class _CollageToolbarState extends State<CollageToolbar> {
   _Panel _panel = _Panel.shape;
   CollageFramePart _part = CollageFramePart.outer;
+
+  @override
+  void didUpdateWidget(CollageToolbar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_panel != _Panel.frame) return;
+    final document = widget.controller.document;
+    if (!document.style.hasFrame) _panel = _Panel.layout;
+    if ((_part == CollageFramePart.inner && !document.hasSpacing) ||
+        (_part == CollageFramePart.color &&
+            document.style != CollageStyle.none)) {
+      _part = CollageFramePart.outer;
+    }
+  }
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -52,7 +66,46 @@ class _CollageToolbarState extends State<CollageToolbar> {
     final shape = document.shape;
     final strings = context.strings;
     final colors = context.componentColors;
+    final style = document.style;
+    final styled = style != CollageStyle.none;
     late final layouts = controller.layouts;
+    late final flips = style.flips(document.photos.length, shape);
+    late final current = styled
+        ? flips.indexOf(document.flip)
+        : layouts.indexWhere((choice) => choice.id == layout.id);
+    late final count = styled ? flips.length : layouts.length;
+
+    void applyLayout(int index) {
+      if (styled) {
+        controller.setFlip(flips[index]);
+      } else {
+        controller.setLayout(layouts[index]);
+      }
+    }
+
+    Widget layoutChoice(int index) {
+      final selected = count == 1 || index == current;
+      final adjust = selected && style.hasFrame;
+      return _Choice(
+        label: "${strings.layout} ${index + 1}",
+        selected: selected,
+        onTap: adjust ? _openFrame : () => applyLayout(index),
+        child: adjust
+            ? HugeIcon(
+                icon: HugeIcons.strokeRoundedSlidersHorizontal,
+                color: colors.iconColor,
+              )
+            : styled
+            ? CollageStyleIcon.layout(
+                style,
+                document.photos.length,
+                shape,
+                flips[index],
+              )
+            : _layoutIcon(layouts[index], colors.iconColor),
+      );
+    }
+
     return Column(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
@@ -63,45 +116,49 @@ class _CollageToolbarState extends State<CollageToolbar> {
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
             child: Row(
-              spacing: showLayouts ? 18 : Spacing.xxl,
-              children: showLayouts
-                  ? [
-                      for (final (i, choice) in layouts.indexed)
-                        _Choice(
-                          label: "${strings.layout} ${i + 1}",
-                          selected: choice.id == layout.id,
-                          onTap: choice.id == layout.id
-                              ? _openFrame
-                              : () => controller.setLayout(choice),
-                          child: choice.id == layout.id
-                              ? HugeIcon(
-                                  icon:
-                                      HugeIcons.strokeRoundedSlidersHorizontal,
-                                  color: colors.iconColor,
-                                )
-                              : _layoutIcon(choice, colors.iconColor),
+              spacing: _panel == _Panel.shape ? Spacing.xxl : 18,
+              children: [
+                if (showLayouts)
+                  for (var i = 0; i < count; i++) layoutChoice(i)
+                else if (_panel == _Panel.style)
+                  for (final choice in CollageStyle.values)
+                    _Choice(
+                      label: switch (choice) {
+                        CollageStyle.none => strings.collageStyleNone,
+                        CollageStyle.torn => strings.collageStyleTorn,
+                        CollageStyle.stamps => strings.collageStyleStamps,
+                        CollageStyle.magnets => strings.collageStyleMagnets,
+                        CollageStyle.grain => strings.collageStyleGrain,
+                      },
+                      selected: style == choice,
+                      onTap: () => _setStyle(choice),
+                      child: choice == CollageStyle.none
+                          ? _layoutIcon(
+                              CollageLayout.initial(4, CollageShape.square),
+                              colors.iconColor,
+                            )
+                          : CollageStyleIcon(choice),
+                    )
+                else
+                  for (final choice in CollageShape.values)
+                    _Choice(
+                      selected: !layout.isStrip && choice == shape,
+                      onTap: () => controller.setShape(choice),
+                      size: switch (choice) {
+                        CollageShape.square => const Size.square(40),
+                        CollageShape.portrait45 => const Size(35, 44),
+                        CollageShape.story => const Size(32, 48),
+                      },
+                      child: Text(
+                        choice.label,
+                        textScaler: TextScaler.noScaling,
+                        style: TextStyles.mini.copyWith(
+                          fontSize: 11,
+                          color: colors.textBase,
                         ),
-                    ]
-                  : [
-                      for (final choice in CollageShape.values)
-                        _Choice(
-                          selected: !layout.isStrip && choice == shape,
-                          onTap: () => controller.setShape(choice),
-                          size: switch (choice) {
-                            CollageShape.square => const Size.square(40),
-                            CollageShape.portrait45 => const Size(35, 44),
-                            CollageShape.story => const Size(32, 48),
-                          },
-                          child: Text(
-                            choice.label,
-                            textScaler: TextScaler.noScaling,
-                            style: TextStyles.mini.copyWith(
-                              fontSize: 11,
-                              color: colors.textBase,
-                            ),
-                          ),
-                        ),
-                    ],
+                      ),
+                    ),
+              ],
             ),
           ),
         ),
@@ -115,7 +172,7 @@ class _CollageToolbarState extends State<CollageToolbar> {
                   label: layout.isStrip
                       ? _stripLabel(document.ratio)
                       : shape.label,
-                  isSelected: !showLayouts,
+                  isSelected: _panel == _Panel.shape,
                   onTap: () {
                     setState(() => _panel = _Panel.shape);
                     HapticFeedback.selectionClick();
@@ -146,18 +203,25 @@ class _CollageToolbarState extends State<CollageToolbar> {
                 ),
                 CircularIconButton(
                   width: 84,
+                  label: strings.collageStyle,
+                  hugeIcon: HugeIcons.strokeRoundedPaintBoard,
+                  isSelected: _panel == _Panel.style,
+                  onTap: () {
+                    setState(() => _panel = _Panel.style);
+                    HapticFeedback.selectionClick();
+                    const styles = CollageStyle.values;
+                    _setStyle(styles[(style.index + 1) % styles.length]);
+                  },
+                ),
+                CircularIconButton(
+                  width: 84,
                   label: strings.layout,
                   hugeIcon: HugeIcons.strokeRoundedLayout04,
                   isSelected: showLayouts,
                   onTap: () {
-                    final current = layouts.indexWhere(
-                      (l) => l.id == layout.id,
-                    );
                     setState(() => _panel = _Panel.layout);
                     HapticFeedback.selectionClick();
-                    controller.setLayout(
-                      layouts[(current + 1) % layouts.length],
-                    );
+                    if (count > 1) applyLayout((current + 1) % count);
                   },
                 ),
                 IgnorePointer(
@@ -180,8 +244,14 @@ class _CollageToolbarState extends State<CollageToolbar> {
     );
   }
 
+  void _setStyle(CollageStyle style) {
+    if (widget.controller.document.style == style) return;
+    widget.onClearSelection();
+    widget.controller.setStyle(style);
+  }
+
   void _openFrame() {
-    widget.onOpenFrame();
+    widget.onClearSelection();
     setState(() => _panel = _Panel.frame);
   }
 

@@ -721,6 +721,12 @@
   "collageLayout": "Layout",
   "collageReplace": "Replace",
   "collageSaved": "Collage saved to gallery",
+  "collageStyle": "Style",
+  "collageStyleGrain": "Grain",
+  "collageStyleMagnets": "Magnets",
+  "collageStyleNone": "None",
+  "collageStyleStamps": "Stamps",
+  "collageStyleTorn": "Torn paper",
   "collectionCannotBeDeleted": "This collection cannot be deleted",
   "collectionCannotBeEdited": "This collection cannot be edited",
   "collectionCannotBeShared": "This collection cannot be shared",
@@ -3912,7 +3918,7 @@
   "ritualNotificationMessage": "Take a photo now",
   "ritualNotificationsOffHint": "Notifications are off. Tap a day to turn them on.",
   "ritualOpenCameraTooltip": "Open ritual camera",
-  "ritualPhotoLimit": "You can add up to {maxPhotos, plural, one{# photo.} other{# photos.}}",
+  "ritualPhotoLimit": "You can add up to {maxPhotos, plural, one{{maxPhotos} photo.} other{{maxPhotos} photos.}}",
   "@ritualPhotoLimit": {
     "placeholders": {
       "maxPhotos": {

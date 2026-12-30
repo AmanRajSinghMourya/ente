@@ -1,12 +1,21 @@
 mod frame;
+mod style;
+mod style_templates;
 mod templates;
 
 pub use frame::{Frame, FrameGeometry, FramedCell};
+pub use style::{Grain, Magnet, Mat, Style, StyleGeometry, StyledCell};
 
-const MAX_STRIP: usize = 6;
+const MAX_STRIP_PHOTOS: usize = 6;
 const MAX_CHOICES: usize = 8;
+const FIXED_LAYOUT_FALLBACKS: usize = 2;
+const MAX_SMART_COLUMNS: usize = 4;
+const MIN_VISIBLE_FRACTION: f64 = 0.5;
+const MAX_CELL_AREA_RATIO: f64 = 6.0;
+const SIMILAR_LAYOUT_EDGE_TOLERANCE: f64 = 0.14;
+const CUT_ALIGNMENT_THRESHOLD: f64 = 0.05;
 const EPSILON: f64 = 1e-9;
-const MIN_SIDE: f64 = 60.0 / 358.0;
+const MIN_CELL_SIDE_FRACTION: f64 = 60.0 / 358.0;
 const MAX_STRETCH: f64 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,7 +48,7 @@ pub fn resolve(aspects: &[f64], ratio: f64, selected: Option<&str>) -> Option<La
         return None;
     }
     if let Some(id) = selected {
-        if count <= MAX_STRIP && matches!(id, "strip:h" | "strip:v") {
+        if count <= MAX_STRIP_PHOTOS && matches!(id, "strip:h" | "strip:v") {
             return Some(strip(id, count));
         }
         if let Some(index) = fixed.iter().position(|layout| layout.id == id) {
@@ -73,7 +82,7 @@ pub fn choices(aspects: &[f64], ratio: f64, selected: &Layout) -> Vec<Layout> {
             layouts.push(layout);
         }
     }
-    let strips = count <= MAX_STRIP;
+    let strips = count <= MAX_STRIP_PHOTOS;
     let limit = if strips { MAX_CHOICES - 2 } else { MAX_CHOICES };
     let mut pinned = None;
     for layout in fixed {
@@ -111,7 +120,7 @@ impl Layout {
             else {
                 return false;
             };
-            if distance > 0.14 {
+            if distance > SIMILAR_LAYOUT_EDGE_TOLERANCE {
                 return false;
             }
             remaining.remove(index);
@@ -206,18 +215,21 @@ fn fixed_layouts(count: usize, ratio: f64) -> Vec<Layout> {
         for cell in &layout.cells {
             let shape = stretch(cell.aspect(ratio));
             let side = cell.width().min(cell.height() / ratio);
-            excess = excess.max(shape / MAX_STRETCH).max(MIN_SIDE / side);
+            excess = excess
+                .max(shape / MAX_STRETCH)
+                .max(MIN_CELL_SIDE_FRACTION / side);
             balance += shape * stretch(cell.area() * count as f64);
         }
         scored.push((layout, excess, balance / count as f64));
     }
     let mut ranked: Vec<_> = (0..scored.len()).collect();
     ranked.sort_by(|&a, &b| scored[a].1.total_cmp(&scored[b].1));
+    ranked.truncate(FIXED_LAYOUT_FALLBACKS);
     let mut fits = Vec::new();
     let mut best = 0;
     let mut best_score = f64::INFINITY;
     for (i, (layout, excess, balance)) in scored.into_iter().enumerate() {
-        if excess > 1.0 + EPSILON && !ranked.iter().take(2).any(|&index| i == index) {
+        if excess > 1.0 + EPSILON && !ranked.contains(&i) {
             continue;
         }
         if balance < best_score - EPSILON {
@@ -274,7 +286,7 @@ impl Flow {
     fn best(self, aspects: &[f64], ratio: f64) -> Option<Layout> {
         let count = aspects.len();
         let runs = if self == Self::Columns {
-            count.min(4)
+            count.min(MAX_SMART_COLUMNS)
         } else {
             count
         };
@@ -291,14 +303,14 @@ impl Flow {
                 for (cell, &aspect) in layout.cells.iter().zip(aspects) {
                     let cell_aspect = cell.width() / cell.height() * ratio;
                     let fraction = (cell_aspect / aspect).min(aspect / cell_aspect);
-                    if fraction < 0.5 {
+                    if fraction < MIN_VISIBLE_FRACTION {
                         return;
                     }
                     visible += fraction;
                     smallest = smallest.min(cell.area());
                     largest = largest.max(cell.area());
                 }
-                if largest > 6.0 * smallest + EPSILON {
+                if largest > MAX_CELL_AREA_RATIO * smallest + EPSILON {
                     return;
                 }
                 let score = visible / count as f64;
@@ -347,7 +359,9 @@ impl Flow {
                 let cell = if columns { cell } else { cell.transpose() };
                 let shape = stretch(cell.width() / cell.height() * ratio);
                 let side = cell.width().min(cell.height() / ratio);
-                if !shape.is_finite() || shape > MAX_STRETCH + EPSILON || side < MIN_SIDE - EPSILON
+                if !shape.is_finite()
+                    || shape > MAX_STRETCH + EPSILON
+                    || side < MIN_CELL_SIDE_FRACTION - EPSILON
                 {
                     return None;
                 }
@@ -411,7 +425,9 @@ fn align_cuts(lines: &mut [Vec<f64>]) {
         let mut n = 1;
         while n < remaining.len() {
             let (position, line, _) = remaining[n];
-            if position - remaining[n - 1].0 >= 0.05 || remaining[..n].iter().any(|c| c.1 == line) {
+            if position - remaining[n - 1].0 >= CUT_ALIGNMENT_THRESHOLD
+                || remaining[..n].iter().any(|c| c.1 == line)
+            {
                 break;
             }
             n += 1;
