@@ -29,26 +29,23 @@ class CollageFramePanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = context.strings;
     final frame = controller.frame;
-    final document = controller.document;
     final tools = [
       (
         CollageFramePart.outer,
         strings.collageFrameOuter,
         HugeIcons.strokeRoundedSquareSquare,
       ),
-      if (document.hasSpacing)
-        (
-          CollageFramePart.inner,
-          strings.collageFrameInner,
-          HugeIcons.strokeRoundedBorderInner,
-        ),
+      (
+        CollageFramePart.inner,
+        strings.collageFrameInner,
+        HugeIcons.strokeRoundedBorderInner,
+      ),
       (
         CollageFramePart.corners,
         strings.collageFrameCorners,
         HugeIcons.strokeRoundedSquareRoundCorner,
       ),
-      if (document.style == CollageStyle.none)
-        (CollageFramePart.color, strings.color, null),
+      (CollageFramePart.color, strings.color, null),
     ];
     return Column(
       children: [

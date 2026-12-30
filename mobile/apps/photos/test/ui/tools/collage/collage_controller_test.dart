@@ -31,20 +31,16 @@ void _tests() {
     controller.holdLayout();
     controller.previewCrop(0, cropped);
     controller.commitCrop();
-    controller.rotate(0);
     controller.swap(0, 2);
     final swapped = controller.document.photos.last;
     expect(swapped.file, files.first);
-    expect(swapped.focus, const Offset(.7, .7));
-    expect(swapped.turns, 1);
+    expect(swapped.focus, const Offset(.7, .3));
     expect(swapped.zoom, 2);
     controller.replace(2, files[4]);
     expect(controller.document.photos.last.zoom, 1);
-    expect(controller.document.photos.last.turns, 0);
+    expect(controller.document.photos.last.focus, const Offset(.5, .5));
     controller.undo();
     expect(controller.document.photos.last, same(swapped));
-    controller.undo();
-    expect(controller.document.photos.first, same(swapped));
     controller.undo();
     expect(controller.document.photos.first, same(cropped));
   });
@@ -59,12 +55,12 @@ void _tests() {
     controller.updateAspect(files[0], 1.6);
     expect(controller.canUndo, isFalse);
     expect(controller.canRedo, isTrue);
-    controller.rotate(1);
+    controller.swap(0, 1);
     expect(controller.canRedo, isFalse);
     controller.undo();
     expect(controller.canUndo, isFalse);
     controller.redo();
-    expect(controller.document.photos[1].turns, 1);
+    expect(controller.document.photos[1].file, same(files.first));
   });
 
   test("a style changes the order, strip and frame in one undo step", () {
@@ -122,7 +118,7 @@ void _tests() {
     final margin = controller.frame.copyWith(outer: 60);
     controller.startFrameEdit();
     controller.previewFrame(margin);
-    controller.rotate(0);
+    controller.remove(0);
     controller.undo();
     controller.previewFrame(margin.copyWith(outer: 70));
     controller.commitFrame();

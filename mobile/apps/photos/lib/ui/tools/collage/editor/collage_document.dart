@@ -24,7 +24,6 @@ class CollageDocument {
   final int flip;
 
   double get ratio => layout.ratio(shape, frame);
-  bool get hasSpacing => style != CollageStyle.torn || photos.length > 2;
 
   CollageGeometry geometry(Size size) => style == CollageStyle.none
       ? layout.geometry(size, frame)
@@ -53,18 +52,9 @@ class CollagePhoto {
     this.file, {
     this.focus = const Offset(0.5, 0.5),
     this.zoom = 1,
-    this.turns = 0,
   });
 
   final EnteFile file;
   final Offset focus;
   final double zoom;
-  final int turns;
-
-  CollagePhoto rotate() => CollagePhoto(
-    file,
-    focus: Offset(1 - focus.dy, focus.dx),
-    zoom: zoom,
-    turns: turns + 1,
-  );
 }

@@ -15,12 +15,14 @@ import "package:photos/ui/tools/collage/editor/collage_canvas.dart";
 import "package:photos/ui/tools/collage/editor/collage_editor_page.dart";
 import "package:photos/ui/tools/collage/editor/collage_export.dart";
 import "package:photos/ui/tools/collage/editor/collage_layout.dart";
+import "package:rive/rive.dart" as rive;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {
     await EntePhotosRust.init();
+    await rive.RiveNative.init();
   });
 
   testWidgets("export plain and styled 9:16 JPEGs after undo", (tester) async {
@@ -64,15 +66,23 @@ void main() {
         .controller;
     await tester.tap(find.text("9:16"));
     await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel("Photo 1 of 2"));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip("Rotate"));
-    await tester.pumpAndSettle();
-    expect(controller.document.photos.first.turns, 1);
+    final board = find.byType(rive.RiveProceduralRenderingWidget);
+
+    Future<void> nextStyle(CollageStyle style) async {
+      await tester.tap(find.text("Style"));
+      await tester.pumpAndSettle();
+      expect(controller.document.style, style);
+      for (var frame = 0; frame < 120 && !tester.any(board); frame++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(board, findsOneWidget, reason: style.name);
+    }
+
+    await nextStyle(CollageStyle.torn);
     await tester.tap(find.byTooltip("Undo"));
     await tester.pumpAndSettle();
-    expect(controller.document.photos.first.turns, 0);
-
+    expect(controller.document.style, CollageStyle.none);
+    expect(board, findsNothing);
     final jpeg = img.decodeJpg(await exportCollage(controller.document))!;
     expect(jpeg.width, 2304);
     expect(jpeg.height, 4096);
@@ -81,10 +91,8 @@ void main() {
     expect(top.r - top.b, greaterThan(240));
     expect(bottom.b - bottom.r, greaterThan(240));
     for (final style in CollageStyle.values.skip(1)) {
-      await tester.tap(find.text("Style"));
-      await tester.pumpAndSettle();
+      await nextStyle(style);
       final document = controller.document;
-      expect(document.style, style);
       final styled = img.decodeJpg(await exportCollage(document))!;
       expect(styled.width, jpeg.width);
       expect(styled.height, jpeg.height);

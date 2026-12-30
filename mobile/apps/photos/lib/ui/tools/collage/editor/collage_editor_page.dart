@@ -73,7 +73,6 @@ class _CollageEditorPageState extends State<CollageEditorPage> {
                         ? null
                         : CollagePhotoTools(
                             onReplace: () => _pick(replace: index),
-                            onRotate: () => _controller.rotate(index),
                             onRemove: count > collageMinPhotos
                                 ? () => _controller.remove(index)
                                 : null,

@@ -56,7 +56,7 @@ pub struct Grain {
 }
 
 const TORN_FRAME: Frame = Frame {
-    outer: 50,
+    outer: 38,
     inner: 0,
     corners: 0,
 };
@@ -84,6 +84,9 @@ impl Style {
             Self::Magnets => magnets(count, width, height),
             Self::Grain => return grain(count, width, height, flip),
         };
+        if self == Self::Torn && count == 2 {
+            return geometry;
+        }
         let reverse_tilt = matches!(flip & FLIP_BOTH, FLIP_HORIZONTAL | FLIP_VERTICAL);
         for cell in &mut geometry.cells {
             cell.bounds.reflect(width, height, flip);
@@ -170,8 +173,8 @@ fn stamps(count: usize, width: f64, height: f64) -> StyleGeometry {
     const TALL_SHEET_HEIGHT_RATIO: f64 = 1.3;
     const COLUMNS: f64 = 36.0;
     const GRID_STEP: f64 = 27.4;
-    const TILT_SCALE: f64 = 950.0;
-    const MAX_TILT_DEGREES: f64 = 2.2;
+    const TILT_SCALE: f64 = 475.0;
+    const MAX_TILT_DEGREES: f64 = 1.1;
 
     let u = width / DESIGN_WIDTH;
     let page = if height < width * SQUARE_HEIGHT_RATIO {
@@ -188,14 +191,16 @@ fn stamps(count: usize, width: f64, height: f64) -> StyleGeometry {
     let left = (width - COLUMNS * dx) / 2.0;
     let top = (height - rows * dy) / 2.0;
     let inset = 26.0 * u;
+    let inset_x = inset + dx / 2.0;
+    let inset_y = inset + dy / 2.0;
     let cells = stamps
         .iter()
         .map(|&(column, row, across, high, lean)| {
             let bounds = Cell::from_size(
-                left + f64::from(column) * dx + inset,
-                top + f64::from(row) * dy + inset,
-                (f64::from(across) * dx - 2.0 * inset).max(0.0),
-                (f64::from(high) * dy - 2.0 * inset).max(0.0),
+                left + f64::from(column) * dx + inset_x,
+                top + f64::from(row) * dy + inset_y,
+                (f64::from(across) * dx - 2.0 * inset_x).max(0.0),
+                (f64::from(high) * dy - 2.0 * inset_y).max(0.0),
             );
             let long_side = f64::from(across.max(high)) * GRID_STEP;
             let tilt = (TILT_SCALE / long_side).min(MAX_TILT_DEGREES);
@@ -429,6 +434,7 @@ fn magnets(count: usize, width: f64, height: f64) -> StyleGeometry {
 }
 
 fn torn(count: usize, width: f64, height: f64, frame: Frame) -> StyleGeometry {
+    const REFERENCE_THICKNESS: f64 = 50.0;
     const WIDE_MAT_ASPECT: f64 = 1.18;
     const TALL_MAT_ASPECT: f64 = 0.86;
     const TILTS: [f64; 5] = [-1.2, 1.4, -0.9, 1.1, -1.5];
@@ -453,7 +459,7 @@ fn torn(count: usize, width: f64, height: f64, frame: Frame) -> StyleGeometry {
         _ => &[3, 2, 3],
     };
     let paper = width * 0.031;
-    let thickness = f64::from(frame.outer.min(100)) / f64::from(TORN_FRAME.outer);
+    let thickness = f64::from(frame.outer.min(100)) / REFERENCE_THICKNESS;
     let border = paper * thickness;
     let gap = paper
         * (1.75 * thickness

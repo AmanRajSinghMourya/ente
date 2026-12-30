@@ -56,20 +56,25 @@ void _tests() {
     return tester.widget<CollageCanvas>(find.byType(CollageCanvas)).controller;
   }
 
-  testWidgets("select, rotate, undo and dismiss the floating toolbar", (
-    tester,
-  ) async {
+  testWidgets("remove a selected photo and undo the removal", (tester) async {
     final editor = await open(tester);
+    final first = editor.document.photos.first;
     await tester.tap(find.bySemanticsLabel("Photo 1 of 5"));
     await tester.pumpAndSettle();
     expect(find.text("Done"), findsOneWidget);
+    expect(find.byTooltip("Replace"), findsOneWidget);
+    expect(find.byTooltip("Rotate"), findsNothing);
     expect(editor.canUndo, isFalse);
-    await tester.tap(find.byTooltip("Rotate"));
+    await tester.tap(find.byTooltip("Remove"));
     await tester.pumpAndSettle();
-    expect(editor.document.photos.first.turns, 1);
+    expect(editor.document.photos, hasLength(4));
+    expect(editor.document.photos, isNot(contains(first)));
+    expect(find.text("Save"), findsOneWidget);
     await tester.tap(find.byTooltip("Undo"));
     await tester.pumpAndSettle();
-    expect(editor.document.photos.first.turns, 0);
+    expect(editor.document.photos.first, same(first));
+    await tester.tap(find.bySemanticsLabel("Photo 1 of 5"));
+    await tester.pumpAndSettle();
     await tester.tap(find.text("Done"));
     await tester.pumpAndSettle();
     expect(find.text("Save"), findsOneWidget);
@@ -87,10 +92,14 @@ void _tests() {
     }
 
     await tap(find.bySemanticsLabel("Photo 1 of 5"));
+    expect(find.text("Text"), findsNothing);
     await tap(find.text("Style"));
     expect(editor.document.style, CollageStyle.torn);
     expect(find.text("Save"), findsOneWidget);
-    await tap(find.bySemanticsLabel("Stamps"));
+    await tap(find.text("Style"));
+    expect(editor.document.style, CollageStyle.magnets);
+    await tap(find.text("Style"));
+    expect(editor.document.style, CollageStyle.stamps);
     await tap(find.text("Layout"));
     expect(editor.document.flip, 1);
     await tap(find.bySemanticsLabel("Layout 2"));
@@ -98,11 +107,12 @@ void _tests() {
     await tap(find.byTooltip("Undo"));
     expect(editor.document.flip, 0);
     await tap(find.byTooltip("Undo"));
+    await tap(find.byTooltip("Undo"));
+    expect(editor.document.style, CollageStyle.torn);
     await tap(find.bySemanticsLabel("Layout 1"));
-    expect(find.text("Inner"), findsOneWidget);
-    expect(find.text("Color"), findsNothing);
+    expect(find.text("Outer"), findsNothing);
     await tap(find.byTooltip("Redo"));
-    expect(editor.document.style, CollageStyle.stamps);
+    expect(editor.document.style, CollageStyle.magnets);
     expect(find.text("Back"), findsNothing);
   });
 
@@ -126,20 +136,20 @@ void _tests() {
     final editor = await open(tester, count: 2);
     await tester.tap(find.text("Style"));
     await tester.pumpAndSettle();
-    final print = find.bySemanticsLabel("Photo 2 of 2");
-    await tester.tap(print);
+    expect(editor.document.frame.outer, 38);
+    await tester.tap(find.bySemanticsLabel("Photo 2 of 2"));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip("Rotate"));
-    await tester.pumpAndSettle();
-    expect(editor.document.photos.first.turns, 0);
-    expect(editor.document.photos.last.turns, 1);
+    expect(
+      tester.widget<CollageCanvas>(find.byType(CollageCanvas)).selected,
+      1,
+    );
+    expect(find.byTooltip("Replace"), findsOneWidget);
+    expect(find.byTooltip("Rotate"), findsNothing);
     await tester.tap(find.text("Layout"));
     await tester.pumpAndSettle();
     await tester.tap(find.bySemanticsLabel("Layout 1"));
     await tester.pumpAndSettle();
-    expect(find.text("Outer"), findsOneWidget);
-    expect(find.text("Inner"), findsNothing);
-    expect(find.text("Color"), findsNothing);
+    expect(find.text("Outer"), findsNothing);
   });
 
   testWidgets(
@@ -155,7 +165,7 @@ void _tests() {
       await tester.pumpAndSettle();
       await tester.tap(find.bySemanticsLabel("Layout 1"));
       await tester.pumpAndSettle();
-      expect(find.text("Outer"), findsOneWidget);
+      expect(find.text("Outer"), findsNothing);
       editor.add([third.file]);
       expect(editor.document.flip, 1);
     },
@@ -173,7 +183,7 @@ void _tests() {
     await tester.pumpAndSettle();
     tester.view.physicalSize = const Size(844, 390);
     await tester.pumpAndSettle();
-    expect(find.byTooltip("Rotate"), findsOneWidget);
+    expect(find.byTooltip("Replace"), findsOneWidget);
   });
 
   testWidgets("a pinch across cell boundaries ends on the last pointer", (
@@ -273,6 +283,29 @@ void _tests() {
       expect(editor.document.layout.cells.first.height, closeTo(.6, 1e-8));
     },
   );
+
+  testWidgets("dropping outside the page cancels a pending swap", (
+    tester,
+  ) async {
+    final editor = await open(tester, count: 3);
+    editor.setStyle(CollageStyle.torn);
+    await tester.pumpAndSettle();
+    final before = editor.document;
+    final finger = await tester.startGesture(
+      tester.getCenter(find.bySemanticsLabel("Photo 2 of 3")),
+    );
+    await tester.pump(const Duration(milliseconds: 350));
+    await finger.moveTo(
+      tester.getCenter(find.bySemanticsLabel("Photo 3 of 3")),
+    );
+    await tester.pump();
+    await finger.moveTo(tester.getTopLeft(find.byType(CollageCanvas)));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(editor.document, same(before));
+    editor.undo();
+    expect(editor.canUndo, isFalse);
+  });
 
   testWidgets("undo during a drag discards the pending swap and keeps redo", (
     tester,

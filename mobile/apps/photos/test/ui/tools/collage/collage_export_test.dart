@@ -156,44 +156,38 @@ void main() {
     skip: rustTestSkipReason,
   );
 
-  test(
-    "4:5 export preserves spacing, photo order and a rotated crop",
-    () async {
-      final split = img.Image(width: 160, height: 80);
-      for (final pixel in split) {
-        pixel.setRgb(pixel.x < 80 ? 255 : 0, pixel.x < 80 ? 0 : 255, 0);
-      }
-      final blue = img.fill(
-        img.Image(width: 80, height: 80),
-        color: img.ColorRgb8(0, 0, 255),
-      );
-      const shape = CollageShape.portrait45;
-      final document = CollageDocument(
-        photos: [
-          CollagePhoto(
-            photo("split.png", split),
-            turns: 1,
-            zoom: 2,
-            focus: const Offset(0.5, 0.75),
-          ),
-          CollagePhoto(photo("blue.png", blue)),
-        ],
-        shape: shape,
-        layout: CollageLayout.initial(2, shape),
-      );
+  test("4:5 export preserves spacing, photo order and a zoomed crop", () async {
+    final split = img.Image(width: 160, height: 80);
+    for (final pixel in split) {
+      pixel.setRgb(pixel.x < 80 ? 255 : 0, pixel.x < 80 ? 0 : 255, 0);
+    }
+    final blue = img.fill(
+      img.Image(width: 80, height: 80),
+      color: img.ColorRgb8(0, 0, 255),
+    );
+    const shape = CollageShape.portrait45;
+    final document = CollageDocument(
+      photos: [
+        CollagePhoto(
+          photo("split.png", split),
+          zoom: 2,
+          focus: const Offset(0.75, 0.5),
+        ),
+        CollagePhoto(photo("blue.png", blue)),
+      ],
+      shape: shape,
+      layout: CollageLayout.initial(2, shape),
+    );
 
-      final result = await renderCollage(document);
-      addTearDown(result.dispose);
-      expect(result.width, 3277);
-      expect(result.height, 4096);
-      final pixels = await result.toByteData(format: ImageByteFormat.rawRgba);
-      int colorAt(int x, int y) =>
-          pixels!.getUint32((y * result.width + x) * 4);
-      expect(colorAt(0, 0), 0xFFFFFFFF);
-      expect(colorAt(1638, 256), 0x00FF00FF);
-      expect(colorAt(1638, 2048), 0xFFFFFFFF);
-      expect(colorAt(1638, 3072), 0x0000FFFF);
-    },
-    skip: rustTestSkipReason,
-  );
+    final result = await renderCollage(document);
+    addTearDown(result.dispose);
+    expect(result.width, 3277);
+    expect(result.height, 4096);
+    final pixels = await result.toByteData(format: ImageByteFormat.rawRgba);
+    int colorAt(int x, int y) => pixels!.getUint32((y * result.width + x) * 4);
+    expect(colorAt(0, 0), 0xFFFFFFFF);
+    expect(colorAt(1638, 256), 0x00FF00FF);
+    expect(colorAt(1638, 2048), 0xFFFFFFFF);
+    expect(colorAt(1638, 3072), 0x0000FFFF);
+  }, skip: rustTestSkipReason);
 }

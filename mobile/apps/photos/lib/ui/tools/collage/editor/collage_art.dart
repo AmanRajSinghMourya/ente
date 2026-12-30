@@ -113,29 +113,21 @@ class CollageArt {
       case CollageStyle.none:
         break;
       case CollageStyle.torn:
-        final photo = geometry.cells[1].rect;
         _sticker(
           canvas,
           "torn-daisy.webp",
-          Offset(photo.left - u * 0.5, photo.top + photo.height * 0.7),
+          geometry.daisyCenter,
           u * 9.5,
           -14,
           _point(size),
         );
       case CollageStyle.stamps:
-        final ring = geometry.postmark!;
-        const ringDiameter = 132;
-        const postmarkAngle = -14.0;
         _sticker(
           canvas,
           "stamps-mark.webp",
-          ring.center +
-              Offset.fromDirection(
-                postmarkAngle * math.pi / 180,
-                ring.width * 84 / ringDiameter,
-              ),
-          ring.width * 312 / ringDiameter,
-          postmarkAngle,
+          geometry.postmarkCenter,
+          geometry.postmark!.width * 312 / _ringDiameter,
+          _postmarkAngle,
         );
       case CollageStyle.magnets:
         for (final magnet in geometry.magnets) {
@@ -197,8 +189,9 @@ class CollageArt {
 
   void _paintGrain(Canvas canvas, CollageGeometry geometry) {
     final size = geometry.size;
-    final (:bars, :upper, :lower, :ball, :slice) = geometry.grain!;
-    _paintDoodles(canvas, geometry, upper, lower, bars);
+    final ball = geometry.grain!.ball;
+    final slice = geometry.grain!.slice;
+    _paintDoodles(canvas, geometry);
     _sticker(
       canvas,
       "fun-ball.webp",
@@ -416,28 +409,91 @@ const collageGrainBars = [
   Color(0xFFF1954F),
 ];
 
-void _paintDoodles(
-  Canvas canvas,
-  CollageGeometry geometry,
-  Rect high,
-  Rect low,
-  Rect bars,
-) {
+const _ringDiameter = 132;
+const _postmarkAngle = -14.0;
+
+extension CollageArtPlacement on CollageGeometry {
+  Offset get daisyCenter {
+    final photo = cells[1].rect;
+    return Offset(
+      photo.left - size.width * 0.005,
+      photo.top + photo.height * 0.7,
+    );
+  }
+
+  Offset get postmarkCenter {
+    final ring = postmark!;
+    return ring.center +
+        Offset.fromDirection(
+          _postmarkAngle * math.pi / 180,
+          ring.width * 84 / _ringDiameter,
+        );
+  }
+
+  ({
+    double barHeight,
+    double barStep,
+    Offset zig,
+    Offset curl,
+    double curlMirror,
+    List<Offset> stars,
+  })
+  get doodles {
+    final bars = grain!.bars;
+    final high = grain!.upper;
+    final low = grain!.lower;
+    final width = size.width;
+    final right = bars.left > width * 0.4;
+    final u = width / 100;
+    final up = bars.top < size.height / 2;
+    final sign = right ? 1.0 : -1.0;
+    double far(double x) => right ? x : width - x;
+    final gap = u * 1.3;
+    final barHeight = (bars.height - 2 * gap) / 3;
+    return (
+      barHeight: barHeight,
+      barStep: barHeight + gap,
+      zig: Offset(
+        right ? bars.right - u * 9 : bars.left + u * 2,
+        bars.bottom - u * 1.5,
+      ),
+      curl: Offset(
+        far((low.left < width / 2 ? low.left : width - low.right) - u * 1.2),
+        math.min(low.top + u * 7, low.bottom - u * 23),
+      ),
+      curlMirror: sign,
+      stars: [
+        Offset((right ? high.right : high.left) + sign * u * 4.5, high.top - u),
+        Offset(
+          right ? high.left - u * 5 : high.right + u * 5,
+          size.height * 0.1 + u * (up || cells.length > 6 ? -4.5 : 0.6),
+        ),
+        Offset(far(u * 5), size.height * 0.5),
+        Offset(
+          right ? bars.right + u * 4 : bars.left - u * 4,
+          bars.top + u * 2,
+        ),
+        Offset(
+          width / 2 + sign * u * 3,
+          up ? size.height * 0.93 : bars.bottom + u * 5,
+        ),
+      ],
+    );
+  }
+}
+
+void _paintDoodles(Canvas canvas, CollageGeometry geometry) {
   final size = geometry.size;
-  final right = bars.left > size.width * 0.4;
+  final bars = geometry.grain!.bars;
+  final doodles = geometry.doodles;
   final u = size.width / 100;
-  final up = bars.top < size.height / 2;
-  final sign = right ? 1.0 : -1.0;
-  final width = size.width;
-  double far(double x) => right ? x : width - x;
-  final height = (bars.height - u * 2.6) / 3;
   for (final (i, color) in collageGrainBars.indexed) {
     canvas.drawRect(
       Rect.fromLTWH(
         bars.left,
-        bars.top + i * (height + u * 1.3),
+        bars.top + i * doodles.barStep,
         bars.width,
-        height,
+        doodles.barHeight,
       ),
       Paint()..color = color,
     );
@@ -449,10 +505,7 @@ void _paintDoodles(
     ..strokeJoin = StrokeJoin.round;
   canvas
     ..save()
-    ..translate(
-      right ? bars.right - u * 9 : bars.left + u * 2,
-      bars.bottom - u * 1.5,
-    )
+    ..translate(doodles.zig.dx, doodles.zig.dy)
     ..scale(u)
     ..drawPath(
       Path()
@@ -471,11 +524,8 @@ void _paintDoodles(
     )
     ..restore()
     ..save()
-    ..translate(
-      far((low.left < width / 2 ? low.left : width - low.right) - u * 1.2),
-      math.min(low.top + u * 7, low.bottom - u * 23),
-    )
-    ..scale(sign * u, u)
+    ..translate(doodles.curl.dx, doodles.curl.dy)
+    ..scale(doodles.curlMirror * u, u)
     ..drawPath(
       Path()
         ..moveTo(2.4, -4)
@@ -491,7 +541,8 @@ void _paintDoodles(
     )
     ..restore();
 
-  void sparkle(double x, double y, double radius, Color color) {
+  void sparkle(Offset center, double radius, Color color) {
+    final Offset(dx: x, dy: y) = center;
     final near = radius * 0.12;
     final side = radius * 0.72;
     canvas.drawPath(
@@ -508,29 +559,9 @@ void _paintDoodles(
     );
   }
 
-  sparkle(
-    (right ? high.right : high.left) + sign * u * 4.5,
-    high.top - u,
-    u * 2.1,
-    const Color(0xFF7D8A3C),
-  );
-  sparkle(
-    right ? high.left - u * 5 : high.right + u * 5,
-    size.height * 0.1 + u * (up || geometry.cells.length > 6 ? -4.5 : 0.6),
-    u * 2.4,
-    const Color(0xFFF1954F),
-  );
-  sparkle(far(u * 5), size.height * 0.5, u * 2, const Color(0xFFF1954F));
-  sparkle(
-    right ? bars.right + u * 4 : bars.left - u * 4,
-    bars.top + u * 2,
-    u * 1.7,
-    const Color(0xFFE9B04F),
-  );
-  sparkle(
-    width / 2 + sign * u * 3,
-    up ? size.height * 0.93 : bars.bottom + u * 5,
-    u * 1.6,
-    const Color(0xFF4F9A6A),
-  );
+  sparkle(doodles.stars[0], u * 2.1, const Color(0xFF7D8A3C));
+  sparkle(doodles.stars[1], u * 2.4, const Color(0xFFF1954F));
+  sparkle(doodles.stars[2], u * 2, const Color(0xFFF1954F));
+  sparkle(doodles.stars[3], u * 1.7, const Color(0xFFE9B04F));
+  sparkle(doodles.stars[4], u * 1.6, const Color(0xFF4F9A6A));
 }

@@ -135,10 +135,6 @@ class CollageController extends ChangeNotifier {
     _setPhotos([...document.photos]..[index] = CollagePhoto(file));
   }
 
-  void rotate(int index) {
-    _setPhotos([...document.photos]..[index] = document.photos[index].rotate());
-  }
-
   void swap(int from, int to) {
     if (from == to) return;
     final photos = [...document.photos];
@@ -211,11 +207,9 @@ class CollageController extends ChangeNotifier {
 
   List<double> _ratios(List<CollagePhoto> photos) => photos.map((photo) {
     final file = photo.file;
-    final aspect =
-        _aspects[file] ??
+    return _aspects[file] ??
         (file.width > 0 && file.height > 0
             ? file.width / file.height
             : _fallbackPhotoAspect);
-    return photo.turns.isOdd ? 1 / aspect : aspect;
   }).toList();
 }

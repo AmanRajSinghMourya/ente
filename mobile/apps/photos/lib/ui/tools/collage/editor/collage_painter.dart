@@ -14,13 +14,12 @@ void paintCollagePhoto(
 ) {
   if (rect.isEmpty) return;
   final size = Size(image.width.toDouble(), image.height.toDouble());
-  final crop = _Crop(photo, size, rect.size);
-  final offset = (crop.size.center(Offset.zero) - crop.center) * crop.scale;
+  final crop = CollageCrop(photo, size, rect.size);
+  final offset = crop.offset;
   canvas
     ..save()
     ..clipRect(rect)
     ..translate(rect.center.dx + offset.dx, rect.center.dy + offset.dy)
-    ..rotate(photo.turns * math.pi / 2)
     ..scale(crop.scale)
     ..drawImage(
       image,
@@ -38,7 +37,7 @@ CollagePhoto reframePhoto(
   required Offset to,
   required double zoom,
 }) {
-  final before = _Crop(photo, image, cell);
+  final before = CollageCrop(photo, image, cell);
   final nextZoom = zoom.clamp(1.0, _maxZoom);
   final nextScale = before.scale * nextZoom / photo.zoom;
   final center = cell.center(Offset.zero);
@@ -58,13 +57,11 @@ CollagePhoto reframePhoto(
       clamped.dy / before.size.height,
     ),
     zoom: nextZoom,
-    turns: photo.turns,
   );
 }
 
-class _Crop {
-  _Crop(CollagePhoto photo, Size image, this.cell)
-    : size = photo.turns.isOdd ? image.flipped : image {
+class CollageCrop {
+  CollageCrop(CollagePhoto photo, this.size, this.cell) {
     scale =
         math.max(cell.width / size.width, cell.height / size.height) *
         photo.zoom;
@@ -78,6 +75,8 @@ class _Crop {
   final Size cell;
   late final double scale;
   late final Offset center;
+
+  Offset get offset => (size.center(Offset.zero) - center) * scale;
 
   Offset clamp(Offset point, double scale) {
     final dx = math.min(size.width / 2, cell.width / (2 * scale));

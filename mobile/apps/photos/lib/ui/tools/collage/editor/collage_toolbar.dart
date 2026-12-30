@@ -35,13 +35,9 @@ class _CollageToolbarState extends State<CollageToolbar> {
   @override
   void didUpdateWidget(CollageToolbar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_panel != _Panel.frame) return;
-    final document = widget.controller.document;
-    if (!document.style.hasFrame) _panel = _Panel.layout;
-    if ((_part == CollageFramePart.inner && !document.hasSpacing) ||
-        (_part == CollageFramePart.color &&
-            document.style != CollageStyle.none)) {
-      _part = CollageFramePart.outer;
+    if (_panel == _Panel.frame &&
+        widget.controller.document.style != CollageStyle.none) {
+      _panel = _Panel.layout;
     }
   }
 
@@ -77,7 +73,7 @@ class _CollageToolbarState extends State<CollageToolbar> {
 
     void applyLayout(int index) {
       if (styled) {
-        controller.setFlip(flips[index]);
+        if (count > 1) controller.setFlip(flips[index]);
       } else {
         controller.setLayout(layouts[index]);
       }
@@ -85,7 +81,7 @@ class _CollageToolbarState extends State<CollageToolbar> {
 
     Widget layoutChoice(int index) {
       final selected = count == 1 || index == current;
-      final adjust = selected && style.hasFrame;
+      final adjust = selected && !styled;
       return _Choice(
         label: "${strings.layout} ${index + 1}",
         selected: selected,
@@ -126,8 +122,8 @@ class _CollageToolbarState extends State<CollageToolbar> {
                       label: switch (choice) {
                         CollageStyle.none => strings.collageStyleNone,
                         CollageStyle.torn => strings.collageStyleTorn,
-                        CollageStyle.stamps => strings.collageStyleStamps,
                         CollageStyle.magnets => strings.collageStyleMagnets,
+                        CollageStyle.stamps => strings.collageStyleStamps,
                         CollageStyle.grain => strings.collageStyleGrain,
                       },
                       selected: style == choice,
@@ -372,14 +368,12 @@ class _ChoiceState extends State<_Choice> {
 class CollagePhotoTools extends StatelessWidget {
   const CollagePhotoTools({
     required this.onReplace,
-    required this.onRotate,
     required this.onRemove,
     super.key,
   });
 
-  static const size = Size(148, 44);
+  static const size = Size(96, 44);
   final VoidCallback onReplace;
-  final VoidCallback onRotate;
   final VoidCallback? onRemove;
 
   @override
@@ -408,7 +402,6 @@ class CollagePhotoTools extends StatelessWidget {
             HugeIcons.strokeRoundedArrowLeftRight,
             onReplace,
           ),
-          tool(strings.rotate, HugeIcons.strokeRoundedRotate01, onRotate),
           tool(strings.remove, HugeIcons.strokeRoundedDelete02, onRemove),
         ],
       ),

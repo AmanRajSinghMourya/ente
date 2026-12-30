@@ -41,8 +41,8 @@ extension CollageFrameGeometry on CollageFrame {
 enum CollageStyle {
   none(null, collageWhite),
   torn(rust.Style.torn, Color(0xFF8AA0A4)),
-  stamps(rust.Style.stamps, Color(0xFFB2BE94)),
   magnets(rust.Style.magnets, Color(0xFFF1B83E)),
+  stamps(rust.Style.stamps, Color(0xFFB2BE94)),
   grain(rust.Style.grain, Color(0xFFFFFEFA));
 
   const CollageStyle(this._style, this._color);
@@ -50,10 +50,8 @@ enum CollageStyle {
   final rust.Style? _style;
   final Color _color;
 
-  bool get hasFrame => this == none || this == torn;
-
   CollageFrame get frame => this == torn
-      ? (outer: 50, inner: 0, corners: 0, color: _color)
+      ? (outer: 38, inner: 0, corners: 0, color: _color)
       : defaultCollageFrame.copyWith(color: _color);
 
   List<int> photoOrder(List<double> aspects, CollageShape shape) => rust

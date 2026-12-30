@@ -15,6 +15,7 @@ import "package:photos/ui/tools/collage/editor/collage_document.dart";
 import "package:photos/ui/tools/collage/editor/collage_images.dart";
 import "package:photos/ui/tools/collage/editor/collage_layout.dart";
 import "package:photos/ui/tools/collage/editor/collage_painter.dart";
+import "package:photos/ui/tools/collage/editor/collage_rive.dart";
 import "package:photos/ui/tools/collage/editor/collage_toolbar.dart";
 
 const _glide = Duration(milliseconds: 320);
@@ -54,6 +55,8 @@ class _CollageCanvasState extends State<CollageCanvas> {
   late CollageGeometry _geometry;
   CollageStyle _style = CollageStyle.none;
   CollageArt? _art;
+  CollageRive? _rive;
+  final _images = Map<EnteFile, ui.Image>.identity();
   late RRect _page;
   int _fingers = 0;
   int _source = -1;
@@ -81,7 +84,12 @@ class _CollageCanvasState extends State<CollageCanvas> {
     _style = style;
     _art?.dispose();
     _art = null;
-    if (style == CollageStyle.none) return;
+    if (style == CollageStyle.none) {
+      _rive?.dispose();
+      _rive = null;
+      return;
+    }
+    if (_rive == null) unawaited(_loadRive());
     try {
       final art = await CollageArt.load(style);
       if (mounted && _style == style && _art == null) {
@@ -96,9 +104,27 @@ class _CollageCanvasState extends State<CollageCanvas> {
     }
   }
 
+  Future<void> _loadRive() async {
+    final file = await collageRiveFile(_style);
+    if (!mounted ||
+        file == null ||
+        _rive != null ||
+        _style == CollageStyle.none) {
+      return;
+    }
+    setState(() => _rive = CollageRive(file, () => setState(() {})));
+  }
+
+  void _loaded(EnteFile file, ui.Image image) {
+    _images[file] = image;
+    widget.controller.updateAspect(file, image.width / image.height);
+    if (_rive != null) setState(() {});
+  }
+
   @override
   void dispose() {
     _hold.dispose();
+    _rive?.dispose();
     _art?.dispose();
     super.dispose();
   }
@@ -174,8 +200,8 @@ class _CollageCanvasState extends State<CollageCanvas> {
       _liftOffset = details.offsetFromOrigin;
       if (over >= 0 && over != _target) {
         HapticFeedback.selectionClick();
-        _target = over;
       }
+      _target = over < 0 ? _source : over;
     });
   }
 
@@ -200,18 +226,20 @@ class _CollageCanvasState extends State<CollageCanvas> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final stage = constraints.biggest;
-        final available = EdgeInsets.symmetric(
+        final available = const EdgeInsets.symmetric(
           horizontal: Spacing.lg,
           vertical: Spacing.md,
         ).deflateSize(stage);
         final preview = widget.controller.preview;
-        final frame = preview.frame;
         final size = applyBoxFit(
           BoxFit.contain,
           Size(preview.ratio, 1),
           available,
         ).destination;
-        if (size.isEmpty) return const SizedBox.shrink();
+        if (size.isEmpty) {
+          _images.clear();
+          return const SizedBox.shrink();
+        }
         final page = Alignment.center.inscribe(size, Offset.zero & stage);
         _geometry = preview.geometry(size);
         _page = _geometry.pageCorners.toRRect(page);
@@ -232,7 +260,7 @@ class _CollageCanvasState extends State<CollageCanvas> {
                   },
                   onScaleStart: _scaleStart,
                   onScaleUpdate: _scale,
-                  child: Center(child: _sheet(frame)),
+                  child: Center(child: _sheet(preview, available)),
                 ),
               ),
             ),
@@ -249,9 +277,27 @@ class _CollageCanvasState extends State<CollageCanvas> {
     );
   }
 
-  Widget _sheet(CollageFrame frame) {
+  Widget _sheet(CollageDocument preview, Size available) {
+    final frame = preview.frame;
+    _images.removeWhere(
+      (file, _) => !preview.photos.any((photo) => identical(photo.file, file)),
+    );
+    final layer = _rive?.preview(
+      document: preview,
+      geometry: _geometry,
+      images: _images,
+      viewport: available * MediaQuery.devicePixelRatioOf(context),
+      source: _source,
+      target: _target,
+      drag: _liftOffset,
+      cropping: widget.controller.layoutHeld,
+      immediate:
+          widget.controller.isSliding ||
+          MediaQuery.disableAnimationsOf(context),
+    );
+    final native = layer != null && _rive!.visible;
     final corners = _geometry.pageCorners;
-    final art = _art;
+    final art = native ? null : _art;
     final page = Offset.zero & _geometry.size;
     final hideDecor =
         _liftOffset != null &&
@@ -268,6 +314,8 @@ class _CollageCanvasState extends State<CollageCanvas> {
         child: Stack(
           clipBehavior: Clip.none,
           children: [
+            if (layer != null)
+              Positioned.fill(child: IgnorePointer(child: layer)),
             if (art != null)
               Positioned.fill(
                 child: CustomPaint(
@@ -278,7 +326,7 @@ class _CollageCanvasState extends State<CollageCanvas> {
                 ),
               ),
             for (var i = 0; i < _geometry.cells.length; i++)
-              if (_liftOffset == null || i != _source) _tile(i),
+              if (_liftOffset == null || i != _source) _tile(i, native),
             if (art != null)
               Positioned.fill(
                 child: IgnorePointer(
@@ -294,16 +342,16 @@ class _CollageCanvasState extends State<CollageCanvas> {
                   ),
                 ),
               ),
-            if (_liftOffset != null) _tile(_source),
+            if (_liftOffset != null) _tile(_source, false),
           ],
         ),
       ),
     );
   }
 
-  Widget _tile(int index) {
+  Widget _tile(int index, bool native) {
     final photo = _document.photos[index];
-    final art = _art;
+    final art = native ? null : _art;
     final lifted = _liftOffset != null && index == _source;
     final selected = widget.selected == index;
     final slot = _liftOffset != null && index == _target ? _source : index;
@@ -368,7 +416,8 @@ class _CollageCanvasState extends State<CollageCanvas> {
                       _geometry.cells[index].rect.longestSide *
                       MediaQuery.devicePixelRatioOf(context) *
                       math.max(_minPreviewScale, photo.zoom),
-                  onAspect: widget.controller.updateAspect,
+                  onLoaded: _loaded,
+                  hidden: native,
                 ),
               ),
             ),
@@ -435,12 +484,14 @@ class _PhotoTile extends StatefulWidget {
   const _PhotoTile({
     required this.photo,
     required this.previewSize,
-    required this.onAspect,
+    required this.onLoaded,
+    required this.hidden,
   });
 
   final CollagePhoto photo;
   final double previewSize;
-  final void Function(EnteFile, double) onAspect;
+  final void Function(EnteFile, ui.Image) onLoaded;
+  final bool hidden;
 
   @override
   State<_PhotoTile> createState() => _PhotoTileState();
@@ -475,7 +526,7 @@ class _PhotoTileState extends State<_PhotoTile> {
         .listen((image) {
           _image?.dispose();
           setState(() => _image = image);
-          widget.onAspect(file, image.width / image.height);
+          widget.onLoaded(file, image);
         }, onError: (Object error) => setState(() => _failed = true));
   }
 
@@ -488,6 +539,7 @@ class _PhotoTileState extends State<_PhotoTile> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.hidden) return const SizedBox.expand();
     final image = _image;
     if (image == null) {
       return ColoredBox(
@@ -501,51 +553,22 @@ class _PhotoTileState extends State<_PhotoTile> {
             : null,
       );
     }
-    return TweenAnimationBuilder<double>(
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : _glide,
-      curve: _curve,
-      tween: Tween(end: widget.photo.turns.toDouble()),
-      builder: (_, turns, _) =>
-          CustomPaint(painter: _PhotoPainter(image, widget.photo, turns)),
-    );
+    return CustomPaint(painter: _PhotoPainter(image, widget.photo));
   }
 }
 
 class _PhotoPainter extends CustomPainter {
-  const _PhotoPainter(this.image, this.photo, this.turns);
+  const _PhotoPainter(this.image, this.photo);
 
   final ui.Image image;
   final CollagePhoto photo;
-  final double turns;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final angle = (turns - photo.turns) * math.pi / 2;
-    if (angle == 0) {
-      paintCollagePhoto(canvas, Offset.zero & size, image, photo);
-      return;
-    }
-    final cos = math.cos(angle).abs();
-    final sin = math.sin(angle).abs();
-    final bounds = Rect.fromCenter(
-      center: Offset.zero,
-      width: size.width * cos + size.height * sin,
-      height: size.height * cos + size.width * sin,
-    );
-    canvas
-      ..save()
-      ..clipRect(Offset.zero & size)
-      ..translate(size.width / 2, size.height / 2)
-      ..rotate(angle);
-    paintCollagePhoto(canvas, bounds, image, photo);
-    canvas.restore();
+    paintCollagePhoto(canvas, Offset.zero & size, image, photo);
   }
 
   @override
   bool shouldRepaint(_PhotoPainter oldDelegate) =>
-      image != oldDelegate.image ||
-      photo != oldDelegate.photo ||
-      turns != oldDelegate.turns;
+      image != oldDelegate.image || photo != oldDelegate.photo;
 }

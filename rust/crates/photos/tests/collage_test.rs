@@ -133,7 +133,7 @@ fn missing_dimensions_fall_back_to_fixed_layouts() -> Result<(), &'static str> {
 
 const STYLES: [Style; 4] = [Style::Torn, Style::Stamps, Style::Magnets, Style::Grain];
 const TORN_FRAME: Frame = Frame {
-    outer: 50,
+    outer: 38,
     inner: 0,
     corners: 0,
 };
@@ -172,6 +172,30 @@ fn styles_offer_all_375_reference_variants() {
 }
 
 #[test]
+fn two_photo_torn_uses_its_only_layout_even_after_a_flip() {
+    let layout = |flip| Style::Torn.geometry(2, 1080.0, 1350.0, flip, TORN_FRAME);
+    let original = layout(0);
+    for flip in [1, 2, 3] {
+        let scene = layout(flip);
+        assert_eq!(scene.cells[1].angle, original.cells[1].angle);
+    }
+}
+
+#[test]
+fn stamp_insets_and_paper_thickness_match_the_square_artboards() {
+    let stamps = Style::Stamps.geometry(2, 1080.0, 1080.0, 0, TORN_FRAME);
+    let stamp = &stamps.cells[0];
+    assert!((stamp.bounds.left - 634.5).abs() < 1e-6);
+    assert!((stamp.bounds.top - 250.9).abs() < 1e-6);
+    assert!((stamp.bounds.right - 993.5).abs() < 1e-6);
+    assert!((stamp.bounds.bottom - 993.5).abs() < 1e-6);
+    assert!((stamp.angle - 0.577859).abs() < 1e-6);
+
+    let torn = Style::Torn.geometry(2, 1080.0, 1080.0, 0, TORN_FRAME);
+    assert!((torn.cells[1].pad - 25.4448).abs() < 1e-6);
+}
+
+#[test]
 fn matching_photo_shapes_preserves_the_torn_background() {
     let aspects = [1.0, 960.0 / 1931.0, 1.0, 1800.0 / 895.0, 1.0, 1.0];
     let cases = [
@@ -207,7 +231,7 @@ fn torn_spacing_keeps_the_same_cutouts_until_the_border_is_removed() {
         [
             Mat::None,
             Mat::Wide,
-            Mat::Square,
+            Mat::Tall,
             Mat::Wide,
             Mat::Wide,
             Mat::Round
