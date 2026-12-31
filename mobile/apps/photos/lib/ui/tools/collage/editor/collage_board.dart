@@ -9,7 +9,6 @@ import "package:photos/ui/tools/collage/editor/collage_painter.dart";
 import "package:rive/rive.dart" as rive;
 
 typedef CollageBoardPhoto = ({
-  Object key,
   CollagePhoto photo,
   rive.RenderImage picture,
   Offset? drag,
@@ -156,9 +155,9 @@ class CollageBoard {
     int? target,
   ) {
     _restoreOrder = null;
-    final keys = {for (final photo in photos) photo.key};
+    final files = {for (final entry in photos) entry.photo.file};
     for (final (i, slot) in _slots.indexed) {
-      if (slot != null && keys.contains(slot.key)) continue;
+      if (slot != null && files.contains(slot.photo.file)) continue;
       final name = "photo${i + 1}";
       _number("$name/show", 0);
       if (slot != null) {
@@ -169,7 +168,9 @@ class CollageBoard {
     }
     final order = <int>[];
     for (final (i, photo) in photos.indexed) {
-      final previous = _slots.indexWhere((slot) => slot?.key == photo.key);
+      final previous = _slots.indexWhere(
+        (slot) => slot?.photo.file == photo.photo.file,
+      );
       final slot = previous < 0 ? _slots.indexOf(null) : previous;
       _bindPhoto(
         slot,
@@ -205,7 +206,7 @@ class CollageBoard {
     double unit,
     bool settle,
   ) {
-    final (:picture, :photo, :drag, :cropping, key: _) = entry;
+    final (:picture, :photo, :drag, :cropping) = entry;
     final name = "photo${index + 1}";
     final changed = !identical(_slots[index]?.picture, picture);
     if (changed) _binding("$name/picture", _data.image).value = picture;

@@ -5,6 +5,7 @@ import "dart:ui" as ui;
 
 import "package:flutter/painting.dart" show BorderRadius;
 import "package:flutter_image_compress/flutter_image_compress.dart";
+import "package:logging/logging.dart";
 import "package:photos/ui/tools/collage/editor/collage_art.dart";
 import "package:photos/ui/tools/collage/editor/collage_board.dart";
 import "package:photos/ui/tools/collage/editor/collage_document.dart";
@@ -43,7 +44,15 @@ Future<ui.Image> renderCollage(CollageDocument document) async {
       : ui.Size((_exportSide * ratio).roundToDouble(), _exportSide.toDouble());
   final geometry = document.geometry(size);
   final file = await collageRiveFile(document.style);
-  if (file != null) return _renderBoard(file, document, geometry);
+  if (file != null) {
+    try {
+      return await _renderBoard(file, document, geometry);
+    } catch (error, stack) {
+      Logger(
+        "CollageExport",
+      ).warning("Could not render Rive collage", error, stack);
+    }
+  }
   final art = await CollageArt.load(document.style);
   try {
     return await _rasterize(size, (canvas) async {
@@ -121,7 +130,6 @@ Future<ui.Image> _renderBoard(
       );
       try {
         photos.add((
-          key: photo.file,
           photo: CollagePhoto(photo.file),
           picture: await collagePicture(tile),
           drag: null,

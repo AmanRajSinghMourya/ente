@@ -136,7 +136,7 @@ void _tests() {
     final editor = await open(tester, count: 2);
     await tester.tap(find.text("Style"));
     await tester.pumpAndSettle();
-    expect(editor.document.frame.outer, 38);
+    expect(editor.document.style, CollageStyle.torn);
     await tester.tap(find.bySemanticsLabel("Photo 2 of 2"));
     await tester.pumpAndSettle();
     expect(
@@ -284,25 +284,39 @@ void _tests() {
     },
   );
 
-  testWidgets("dropping outside the page cancels a pending swap", (
+  testWidgets("dropping on the Torn background or outside cancels a swap", (
     tester,
   ) async {
     final editor = await open(tester, count: 3);
     editor.setStyle(CollageStyle.torn);
     await tester.pumpAndSettle();
     final before = editor.document;
-    final finger = await tester.startGesture(
-      tester.getCenter(find.bySemanticsLabel("Photo 2 of 3")),
-    );
-    await tester.pump(const Duration(milliseconds: 350));
-    await finger.moveTo(
-      tester.getCenter(find.bySemanticsLabel("Photo 3 of 3")),
-    );
-    await tester.pump();
-    await finger.moveTo(tester.getTopLeft(find.byType(CollageCanvas)));
-    await finger.up();
+    final background =
+        tester.getTopLeft(find.bySemanticsLabel("Photo 1 of 3")) +
+        const Offset(8, 8);
+    for (final drop in [
+      tester.getTopLeft(find.byType(CollageCanvas)),
+      background,
+    ]) {
+      final finger = await tester.startGesture(
+        tester.getCenter(find.bySemanticsLabel("Photo 2 of 3")),
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+      await finger.moveTo(
+        tester.getCenter(find.bySemanticsLabel("Photo 3 of 3")),
+      );
+      await tester.pump();
+      await finger.moveTo(drop);
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(editor.document, same(before));
+    }
+    await tester.tapAt(background);
     await tester.pumpAndSettle();
-    expect(editor.document, same(before));
+    expect(
+      tester.widget<CollageCanvas>(find.byType(CollageCanvas)).selected,
+      0,
+    );
     editor.undo();
     expect(editor.canUndo, isFalse);
   });

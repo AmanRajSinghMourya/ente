@@ -33,7 +33,7 @@ class CollageStyleIcon extends StatelessWidget {
       return CustomPaint(
         size: size,
         painter: _StylePainter(
-          style.geometry(count, size, flip, style.frame),
+          style.geometry(count, size, flip),
           ink: context.componentColors.iconColor,
         ),
       );
@@ -48,9 +48,7 @@ class CollageStyleIcon extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(9),
       child: CustomPaint(
-        foregroundPainter: _StylePainter(
-          style.geometry(count, size, flip, style.frame),
-        ),
+        foregroundPainter: _StylePainter(style.geometry(count, size, flip)),
         child: page == null
             ? Container(
                 width: size.width,

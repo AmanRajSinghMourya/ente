@@ -27,7 +27,7 @@ class CollageDocument {
 
   CollageGeometry geometry(Size size) => style == CollageStyle.none
       ? layout.geometry(size, frame)
-      : style.geometry(photos.length, size, flip, frame);
+      : style.geometry(photos.length, size, flip);
 
   CollageDocument copyWith({
     List<CollagePhoto>? photos,

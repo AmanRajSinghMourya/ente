@@ -1,4 +1,4 @@
-use super::{Cell, Frame, style_templates};
+use super::{Cell, style_templates};
 
 const DESIGN_WIDTH: f64 = 1080.0;
 const SQUARE_HEIGHT_RATIO: f64 = 1.1;
@@ -55,21 +55,8 @@ pub struct Grain {
     pub slice: Cell,
 }
 
-const TORN_FRAME: Frame = Frame {
-    outer: 38,
-    inner: 0,
-    corners: 0,
-};
-
 impl Style {
-    pub fn geometry(
-        self,
-        count: usize,
-        width: f64,
-        height: f64,
-        flip: u8,
-        frame: Frame,
-    ) -> StyleGeometry {
+    pub fn geometry(self, count: usize, width: f64, height: f64, flip: u8) -> StyleGeometry {
         if !(2..=9).contains(&count)
             || !width.is_finite()
             || !height.is_finite()
@@ -79,7 +66,7 @@ impl Style {
             return StyleGeometry::default();
         }
         let mut geometry = match self {
-            Self::Torn => torn(count, width, height, frame),
+            Self::Torn => torn(count, width, height),
             Self::Stamps => stamps(count, width, height),
             Self::Magnets => magnets(count, width, height),
             Self::Grain => return grain(count, width, height, flip),
@@ -103,8 +90,8 @@ impl Style {
         geometry
     }
 
-    pub fn flips(self, count: usize, ratio: f64) -> Vec<u8> {
-        if !(2..=9).contains(&count) || !ratio.is_finite() || ratio <= 0.0 {
+    pub fn flips(self, count: usize) -> Vec<u8> {
+        if !(2..=9).contains(&count) {
             Vec::new()
         } else if self == Self::Torn && count == 2 {
             vec![0]
@@ -117,7 +104,7 @@ impl Style {
         const MISMATCH_EXPONENT: f64 = 1.5;
         const MIN_SWAP_IMPROVEMENT: f64 = 1e-6;
 
-        let scene = self.geometry(aspects.len(), 1.0, 1.0 / ratio, 0, TORN_FRAME);
+        let scene = self.geometry(aspects.len(), 1.0, 1.0 / ratio, 0);
         let mut order: Vec<_> = (0..scene.cells.len() as u8).collect();
         let cost = |photo: u8, slot: usize| {
             let shape = scene.cells[slot].bounds.aspect(1.0);
@@ -433,8 +420,8 @@ fn magnets(count: usize, width: f64, height: f64) -> StyleGeometry {
     scene
 }
 
-fn torn(count: usize, width: f64, height: f64, frame: Frame) -> StyleGeometry {
-    const REFERENCE_THICKNESS: f64 = 50.0;
+fn torn(count: usize, width: f64, height: f64) -> StyleGeometry {
+    const THICKNESS: f64 = 38.0 / 50.0;
     const WIDE_MAT_ASPECT: f64 = 1.18;
     const TALL_MAT_ASPECT: f64 = 0.86;
     const TILTS: [f64; 5] = [-1.2, 1.4, -0.9, 1.1, -1.5];
@@ -459,14 +446,9 @@ fn torn(count: usize, width: f64, height: f64, frame: Frame) -> StyleGeometry {
         _ => &[3, 2, 3],
     };
     let paper = width * 0.031;
-    let thickness = f64::from(frame.outer.min(100)) / REFERENCE_THICKNESS;
-    let border = paper * thickness;
-    let gap = paper
-        * (1.75 * thickness
-            + 0.35 * (1.0 - thickness).max(0.0)
-            + 3.0 * f64::from(frame.inner.min(100)) / 100.0);
-    let corner_radius =
-        width * 0.003 + width.min(height) * f64::from(frame.corners.min(100)) * 0.002;
+    let border = paper * THICKNESS;
+    let gap = paper * (1.75 * THICKNESS + 0.35 * (1.0 - THICKNESS));
+    let corner_radius = width * 0.003;
     let left = width * 0.1 - paper + border;
     let mut y = height * if tall { 0.1 } else { 0.085 } - paper + border;
     let region_width = width - left * 2.0;
@@ -474,9 +456,6 @@ fn torn(count: usize, width: f64, height: f64, frame: Frame) -> StyleGeometry {
     let weights = [1.06, 1.0, 0.94, 1.06];
     let weight_sum: f64 = weights[..rows.len()].iter().sum();
     let circle_row = rows.iter().rposition(|&n| n == 2);
-    let mats = (frame.outer != 0
-        && (frame.outer != TORN_FRAME.outer || frame.inner != TORN_FRAME.inner))
-        .then(|| torn(count, width, height, TORN_FRAME).cells);
     let mut scene = StyleGeometry::default();
     scene
         .cells
@@ -518,12 +497,8 @@ fn torn(count: usize, width: f64, height: f64, frame: Frame) -> StyleGeometry {
                 let dy = (height - h) * if column % 2 == 1 { 0.78 } else { 0.22 };
                 Cell::from_size(x + dx, y + dy, w, h)
             };
-            let mat = if border == 0.0 {
-                Mat::None
-            } else if circle {
+            let mat = if circle {
                 Mat::Round
-            } else if let Some(mats) = &mats {
-                mats[index].mat
             } else if bounds.aspect(1.0) > WIDE_MAT_ASPECT {
                 Mat::Wide
             } else if bounds.aspect(1.0) < TALL_MAT_ASPECT {
@@ -531,7 +506,7 @@ fn torn(count: usize, width: f64, height: f64, frame: Frame) -> StyleGeometry {
             } else {
                 Mat::Square
             };
-            let pad = border.min(bounds.width().min(bounds.height()) * 0.1 * thickness.max(1.0));
+            let pad = border.min(bounds.width().min(bounds.height()) * 0.1);
             scene.cells.push(StyledCell {
                 bounds,
                 angle,

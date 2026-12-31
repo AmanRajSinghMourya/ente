@@ -6,6 +6,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:image/image.dart" as img;
 import "package:photos/core/cache/image_cache.dart";
 import "package:photos/core/cache/thumbnail_in_memory_cache.dart";
+import "package:photos/core/constants.dart" show thumbnailSmallSize;
 import "package:photos/models/file/file.dart";
 import "package:photos/models/file/file_type.dart";
 import "package:photos/ui/tools/collage/editor/collage_document.dart";
@@ -59,17 +60,38 @@ void main() {
   );
 
   test(
-    "a missing original leaves a preview but prevents a partial export",
+    "offline export uses the visible thumbnail only for the missing original",
     () async {
       final missing = photo("missing.png", null);
+      final green = img.fill(
+        img.Image(width: 8, height: 4),
+        color: img.ColorRgb8(0, 255, 0),
+      );
+      ThumbnailInMemoryLruCache.clearCache(missing);
+      ThumbnailInMemoryLruCache.put(
+        missing,
+        img.encodePng(green),
+        thumbnailSmallSize,
+      );
+      final blue = img.fill(
+        img.Image(width: 80, height: 80),
+        color: img.ColorRgb8(0, 0, 255),
+      );
       final preview = await collagePreviews(missing, 64).single;
       addTearDown(preview.dispose);
       expect(preview.width, 8);
       final document = CollageDocument(
-        photos: [CollagePhoto(missing), CollagePhoto(photo("other.png", null))],
-        layout: CollageLayout.initial(2, CollageShape.square),
+        photos: [CollagePhoto(missing), CollagePhoto(photo("other.png", blue))],
+        shape: CollageShape.portrait45,
+        layout: CollageLayout.initial(2, CollageShape.portrait45),
       );
-      await expectLater(renderCollage(document), throwsStateError);
+      final result = await renderCollage(document);
+      addTearDown(result.dispose);
+      final pixels = await result.toByteData(format: ImageByteFormat.rawRgba);
+      int center(int y) =>
+          pixels!.getUint32((y * result.width + result.width ~/ 2) * 4);
+      expect(center(1024), 0x00FF00FF);
+      expect(center(3072), 0x0000FFFF);
     },
     skip: rustTestSkipReason,
   );

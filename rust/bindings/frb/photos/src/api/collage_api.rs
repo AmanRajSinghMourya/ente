@@ -132,14 +132,13 @@ pub fn collage_style_geometry(
     width: f64,
     height: f64,
     flip: u8,
-    frame: Frame,
 ) -> StyleGeometry {
-    style.geometry(count.into(), width, height, flip, frame)
+    style.geometry(count.into(), width, height, flip)
 }
 
 #[frb(sync)]
-pub fn collage_flips(style: Style, count: u8, ratio: f64) -> Vec<u8> {
-    style.flips(count.into(), ratio)
+pub fn collage_flips(style: Style, count: u8) -> Vec<u8> {
+    style.flips(count.into())
 }
 
 #[frb(sync)]

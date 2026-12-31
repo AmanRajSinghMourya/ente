@@ -50,24 +50,20 @@ enum CollageStyle {
   final rust.Style? _style;
   final Color _color;
 
-  CollageFrame get frame => this == torn
-      ? (outer: 38, inner: 0, corners: 0, color: _color)
-      : defaultCollageFrame.copyWith(color: _color);
+  CollageFrame get frame => defaultCollageFrame.copyWith(color: _color);
 
   List<int> photoOrder(List<double> aspects, CollageShape shape) => rust
       .collagePhotoOrder(style: _style!, aspects: aspects, ratio: shape.ratio);
 
-  List<int> flips(int count, CollageShape shape) =>
-      rust.collageFlips(style: _style!, count: count, ratio: shape.ratio);
+  List<int> flips(int count) => rust.collageFlips(style: _style!, count: count);
 
-  CollageGeometry geometry(int count, Size size, int flip, CollageFrame frame) {
+  CollageGeometry geometry(int count, Size size, int flip) {
     final geometry = rust.collageStyleGeometry(
       style: _style!,
       count: count,
       width: size.width,
       height: size.height,
       flip: flip,
-      frame: frame._frame,
     );
     final grain = geometry.grain;
     return CollageGeometry(

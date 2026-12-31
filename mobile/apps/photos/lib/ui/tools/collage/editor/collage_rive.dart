@@ -61,15 +61,15 @@ final class CollageRive extends rive.ProceduralPainter {
 
   static const _blendSeconds = 0.22;
   static const _firstFrameDelay = 0.12;
-  static const _previewSide = 1600;
+  static const previewSide = 1600;
 
   Future<void> _decode(ui.Image source) async {
     final image = source.clone();
     ui.Image? scaled;
     try {
       final size = Size(image.width.toDouble(), image.height.toDouble());
-      if (size.longestSide > _previewSide) {
-        final target = size * (_previewSide / size.longestSide);
+      if (size.longestSide > previewSide) {
+        final target = size * (previewSide / size.longestSide);
         final recorder = ui.PictureRecorder();
         Canvas(recorder).drawImageRect(
           image,
@@ -141,13 +141,16 @@ final class CollageRive extends rive.ProceduralPainter {
       _blend = immediate || _previous == null ? 1 : 0;
     }
     final board = _board;
-    if (board == null) return null;
+    if (board == null) {
+      _finishBlend();
+      _discardUnused(images);
+      return null;
+    }
     board.update(
       geometry,
       [
         for (final (index, photo) in photos.indexed)
           (
-            key: photo.file,
             photo: photo,
             picture: _pictures[_shown[photo.file]]!,
             drag: index == source ? drag : null,

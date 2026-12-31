@@ -65,7 +65,7 @@ class _CollageToolbarState extends State<CollageToolbar> {
     final style = document.style;
     final styled = style != CollageStyle.none;
     late final layouts = controller.layouts;
-    late final flips = style.flips(document.photos.length, shape);
+    late final flips = style.flips(document.photos.length);
     late final current = styled
         ? flips.indexOf(document.flip)
         : layouts.indexWhere((choice) => choice.id == layout.id);

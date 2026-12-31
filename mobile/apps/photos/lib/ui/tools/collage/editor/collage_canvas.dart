@@ -196,12 +196,13 @@ class _CollageCanvasState extends State<CollageCanvas> {
   void _drag(LongPressMoveUpdateDetails details) {
     if (_liftOffset == null) return;
     final over = _hit(details.localPosition);
+    final canSwap = over >= 0 && !_geometry.cells[over].isPage;
     setState(() {
       _liftOffset = details.offsetFromOrigin;
-      if (over >= 0 && over != _target) {
+      if (canSwap && over != _target) {
         HapticFeedback.selectionClick();
       }
-      _target = over < 0 ? _source : over;
+      _target = canSwap ? over : _source;
     });
   }
 
@@ -517,7 +518,8 @@ class _PhotoTileState extends State<_PhotoTile> {
 
   void _load() {
     final steps = (widget.previewSize / _previewStepPixels).ceil();
-    final side = math.min(_maxPreviewSide, steps * _previewStepPixels);
+    final limit = widget.hidden ? CollageRive.previewSide : _maxPreviewSide;
+    final side = math.min(limit, steps * _previewStepPixels);
     if (side <= _requested) return;
     _requested = side;
     unawaited(_subscription?.cancel());
