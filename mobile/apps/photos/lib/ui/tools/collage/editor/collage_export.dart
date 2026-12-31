@@ -55,7 +55,7 @@ Future<ui.Image> renderCollage(CollageDocument document) async {
   }
   final art = await CollageArt.load(document.style);
   try {
-    return await _rasterize(size, (canvas) async {
+    return await rasterizeCollage(size, (canvas) async {
       canvas.drawColor(document.frame.color, ui.BlendMode.src);
       if (geometry.pageCorners != BorderRadius.zero) {
         canvas.clipRRect(geometry.pageCorners.toRRect(ui.Offset.zero & size));
@@ -71,10 +71,7 @@ Future<ui.Image> renderCollage(CollageDocument document) async {
                 rect.bottom.roundToDouble(),
               )
             : rect;
-        final tile = await _renderTile(
-          document.photos[index],
-          ui.Size(bounds.width.roundToDouble(), bounds.height.roundToDouble()),
-        );
+        final tile = await _renderTile(document.photos[index], bounds.size);
         try {
           canvas.save();
           if (cell.angle != 0) {
@@ -123,11 +120,7 @@ Future<ui.Image> _renderBoard(
   try {
     for (final (i, cell) in geometry.cells.indexed) {
       final photo = document.photos[i];
-      final size = cell.rect.size;
-      final tile = await _renderTile(
-        photo,
-        ui.Size(size.width.roundToDouble(), size.height.roundToDouble()),
-      );
+      final tile = await _renderTile(photo, cell.rect.size);
       try {
         photos.add((
           photo: CollagePhoto(photo.file),
@@ -181,7 +174,7 @@ Future<ui.Image> _captureBoard(CollageBoard board, ui.Size size) async {
         final image = await scene.toImage(width, height);
         var ready = false;
         try {
-          ready = await _hasContent(image, size);
+          ready = await _hasContent(image, size, board.style);
           if (ready) return image;
         } finally {
           if (!ready) image.dispose();
@@ -196,9 +189,13 @@ Future<ui.Image> _captureBoard(CollageBoard board, ui.Size size) async {
   }
 }
 
-Future<bool> _hasContent(ui.Image image, ui.Size size) async {
+Future<bool> _hasContent(
+  ui.Image image,
+  ui.Size size,
+  CollageStyle style,
+) async {
   const sample = ui.Size.square(16);
-  final probe = await _rasterize(sample, (canvas) {
+  final probe = await rasterizeCollage(sample, (canvas) {
     canvas.drawImageRect(
       image,
       ui.Offset.zero & size,
@@ -209,41 +206,33 @@ Future<bool> _hasContent(ui.Image image, ui.Size size) async {
   try {
     final pixels = await probe.toByteData();
     if (pixels == null) return false;
-    for (var i = 3; i < pixels.lengthInBytes; i += 4) {
-      if (pixels.getUint8(i) < 250) return false;
+    final first = pixels.getUint32(0);
+    var hasDetail = false;
+    for (var i = 0; i < pixels.lengthInBytes; i += 4) {
+      if (pixels.getUint8(i + 3) < 250) return false;
+      if (pixels.getUint32(i) != first) hasDetail = true;
     }
-    return true;
+    return style != CollageStyle.stamps || hasDetail;
   } finally {
     probe.dispose();
   }
 }
 
-Future<ui.Image> _renderTile(CollagePhoto photo, ui.Size size) async {
+Future<ui.Image> _renderTile(CollagePhoto photo, ui.Size bounds) async {
+  final size = ui.Size(
+    bounds.width.roundToDouble(),
+    bounds.height.roundToDouble(),
+  );
   final original = await loadCollageImage(
     photo.file,
     _exportSide,
     cover: size * photo.zoom,
   );
   try {
-    return await _rasterize(size, (canvas) {
+    return await rasterizeCollage(size, (canvas) {
       paintCollagePhoto(canvas, ui.Offset.zero & size, original, photo);
     });
   } finally {
     original.dispose();
-  }
-}
-
-Future<ui.Image> _rasterize(
-  ui.Size size,
-  FutureOr<void> Function(ui.Canvas) draw,
-) async {
-  final recorder = ui.PictureRecorder();
-  ui.Picture? picture;
-  try {
-    await draw(ui.Canvas(recorder));
-    picture = recorder.endRecording();
-    return await picture.toImage(size.width.toInt(), size.height.toInt());
-  } finally {
-    (picture ?? recorder.endRecording()).dispose();
   }
 }

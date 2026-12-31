@@ -142,9 +142,12 @@ class _CollageCanvasState extends State<CollageCanvas> {
 
   int _hit(Offset point) {
     if (!_page.contains(point)) return -1;
-    return _geometry.cells.lastIndexWhere(
-      (cell) => cell.paper.contains(_inCell(point, cell)),
-    );
+    return _geometry.cells.lastIndexWhere((cell) {
+      final local = _inCell(point, cell);
+      return cell.mat == CollageMat.round
+          ? cell.corners.toRRect(cell.paper).contains(local)
+          : cell.paper.contains(local);
+    });
   }
 
   void _down(PointerDownEvent event) {

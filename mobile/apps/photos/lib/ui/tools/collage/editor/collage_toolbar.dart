@@ -60,6 +60,7 @@ class _CollageToolbarState extends State<CollageToolbar> {
     final document = controller.document;
     final layout = document.layout;
     final shape = document.shape;
+    final ratio = document.ratio;
     final strings = context.strings;
     final colors = context.componentColors;
     final style = document.style;
@@ -71,9 +72,11 @@ class _CollageToolbarState extends State<CollageToolbar> {
         : layouts.indexWhere((choice) => choice.id == layout.id);
     late final count = styled ? flips.length : layouts.length;
 
-    void applyLayout(int index) {
+    void applyLayout([int? index]) {
+      if (count < 2) return;
+      index ??= (current + 1) % count;
       if (styled) {
-        if (count > 1) controller.setFlip(flips[index]);
+        controller.setFlip(flips[index]);
       } else {
         controller.setLayout(layouts[index]);
       }
@@ -165,9 +168,7 @@ class _CollageToolbarState extends State<CollageToolbar> {
               children: [
                 CircularIconButton(
                   width: 84,
-                  label: layout.isStrip
-                      ? _stripLabel(document.ratio)
-                      : shape.label,
+                  label: layout.isStrip ? _stripLabel(ratio) : shape.label,
                   isSelected: _panel == _Panel.shape,
                   onTap: () {
                     setState(() => _panel = _Panel.shape);
@@ -183,7 +184,7 @@ class _CollageToolbarState extends State<CollageToolbar> {
                     dimension: IconSizes.medium,
                     child: Center(
                       child: AspectRatio(
-                        aspectRatio: document.ratio,
+                        aspectRatio: ratio,
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(5),
@@ -217,7 +218,7 @@ class _CollageToolbarState extends State<CollageToolbar> {
                   onTap: () {
                     setState(() => _panel = _Panel.layout);
                     HapticFeedback.selectionClick();
-                    if (count > 1) applyLayout((current + 1) % count);
+                    applyLayout();
                   },
                 ),
                 IgnorePointer(

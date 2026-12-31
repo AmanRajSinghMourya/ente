@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:math" as math;
 import "dart:ui";
 
@@ -85,5 +86,23 @@ class CollageCrop {
       point.dx.clamp(dx, size.width - dx),
       point.dy.clamp(dy, size.height - dy),
     );
+  }
+}
+
+Future<Image> rasterizeCollage(
+  Size size,
+  FutureOr<void> Function(Canvas) draw,
+) async {
+  final recorder = PictureRecorder();
+  Picture? picture;
+  try {
+    await draw(Canvas(recorder));
+    picture = recorder.endRecording();
+    return await picture.toImage(
+      math.max(1, size.width.round()),
+      math.max(1, size.height.round()),
+    );
+  } finally {
+    (picture ?? recorder.endRecording()).dispose();
   }
 }

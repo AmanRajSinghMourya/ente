@@ -9,6 +9,7 @@ import "package:photos/models/file/file.dart";
 import "package:photos/ui/tools/collage/editor/collage_board.dart";
 import "package:photos/ui/tools/collage/editor/collage_document.dart";
 import "package:photos/ui/tools/collage/editor/collage_layout.dart";
+import "package:photos/ui/tools/collage/editor/collage_painter.dart";
 import "package:rive/rive.dart" as rive;
 
 final _logger = Logger("CollageRive");
@@ -70,22 +71,14 @@ final class CollageRive extends rive.ProceduralPainter {
       final size = Size(image.width.toDouble(), image.height.toDouble());
       if (size.longestSide > previewSide) {
         final target = size * (previewSide / size.longestSide);
-        final recorder = ui.PictureRecorder();
-        Canvas(recorder).drawImageRect(
-          image,
-          Offset.zero & size,
-          Offset.zero & target,
-          Paint()..filterQuality = FilterQuality.medium,
-        );
-        final drawing = recorder.endRecording();
-        try {
-          scaled = await drawing.toImage(
-            math.max(1, target.width.round()),
-            math.max(1, target.height.round()),
+        scaled = await rasterizeCollage(target, (canvas) {
+          canvas.drawImageRect(
+            image,
+            Offset.zero & size,
+            Offset.zero & target,
+            Paint()..filterQuality = FilterQuality.medium,
           );
-        } finally {
-          drawing.dispose();
-        }
+        });
       }
       final picture = await collagePicture(scaled ?? image);
       if (!_pictures.containsKey(source)) {
@@ -128,41 +121,38 @@ final class CollageRive extends rive.ProceduralPainter {
       _discardUnused(images);
       return null;
     }
-    if (_style != document.style) {
-      _previous?.dispose();
-      _previous = _board;
-      _style = document.style;
-      _board = null;
-      try {
-        _board = CollageBoard(_file, document.style);
-      } catch (error, stack) {
-        _logger.warning("Could not open ${document.style.name}", error, stack);
+    try {
+      if (_style != document.style) {
+        _style = document.style;
+        final board = CollageBoard(_file, document.style);
+        _previous?.dispose();
+        _previous = _board;
+        _board = board;
+        _blend = immediate || _previous == null ? 1 : 0;
       }
-      _blend = immediate || _previous == null ? 1 : 0;
+      _board?.update(
+        geometry,
+        [
+          for (final (index, photo) in photos.indexed)
+            (
+              photo: photo,
+              picture: _pictures[_shown[photo.file]]!,
+              drag: index == source ? drag : null,
+              cropping: cropping && index == source,
+            ),
+        ],
+        target: drag == null ? null : target,
+        layout: (document.shape, document.flip, photos.length),
+        immediate: immediate,
+      );
+    } catch (error, stack) {
+      _logger.warning("Could not preview ${document.style.name}", error, stack);
+      _board?.dispose();
+      _board = null;
     }
-    final board = _board;
-    if (board == null) {
-      _finishBlend();
-      _discardUnused(images);
-      return null;
-    }
-    board.update(
-      geometry,
-      [
-        for (final (index, photo) in photos.indexed)
-          (
-            photo: photo,
-            picture: _pictures[_shown[photo.file]]!,
-            drag: index == source ? drag : null,
-            cropping: cropping && index == source,
-          ),
-      ],
-      target: drag == null ? null : target,
-      layout: (document.shape, document.flip, photos.length),
-      immediate: immediate,
-    );
-    if (immediate) _finishBlend();
+    if (immediate || _board == null) _finishBlend();
     _discardUnused(images);
+    if (_board == null) return null;
     if (visible) _elapsed = 0;
     scheduleRepaint();
     final tallest = math.min(

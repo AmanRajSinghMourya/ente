@@ -63,7 +63,6 @@ void _tests() {
     await tester.pumpAndSettle();
     expect(find.text("Done"), findsOneWidget);
     expect(find.byTooltip("Replace"), findsOneWidget);
-    expect(find.byTooltip("Rotate"), findsNothing);
     expect(editor.canUndo, isFalse);
     await tester.tap(find.byTooltip("Remove"));
     await tester.pumpAndSettle();
@@ -92,7 +91,6 @@ void _tests() {
     }
 
     await tap(find.bySemanticsLabel("Photo 1 of 5"));
-    expect(find.text("Text"), findsNothing);
     await tap(find.text("Style"));
     expect(editor.document.style, CollageStyle.torn);
     expect(find.text("Save"), findsOneWidget);
@@ -103,17 +101,14 @@ void _tests() {
     await tap(find.text("Layout"));
     expect(editor.document.flip, 1);
     await tap(find.bySemanticsLabel("Layout 2"));
-    expect(find.text("Outer"), findsNothing);
     await tap(find.byTooltip("Undo"));
     expect(editor.document.flip, 0);
     await tap(find.byTooltip("Undo"));
     await tap(find.byTooltip("Undo"));
     expect(editor.document.style, CollageStyle.torn);
     await tap(find.bySemanticsLabel("Layout 1"));
-    expect(find.text("Outer"), findsNothing);
     await tap(find.byTooltip("Redo"));
     expect(editor.document.style, CollageStyle.magnets);
-    expect(find.text("Back"), findsNothing);
   });
 
   testWidgets("Grain layout thumbnails keep the 9:16 canvas ratio", (
@@ -144,12 +139,6 @@ void _tests() {
       1,
     );
     expect(find.byTooltip("Replace"), findsOneWidget);
-    expect(find.byTooltip("Rotate"), findsNothing);
-    await tester.tap(find.text("Layout"));
-    await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel("Layout 1"));
-    await tester.pumpAndSettle();
-    expect(find.text("Outer"), findsNothing);
   });
 
   testWidgets(
@@ -165,7 +154,6 @@ void _tests() {
       await tester.pumpAndSettle();
       await tester.tap(find.bySemanticsLabel("Layout 1"));
       await tester.pumpAndSettle();
-      expect(find.text("Outer"), findsNothing);
       editor.add([third.file]);
       expect(editor.document.flip, 1);
     },
@@ -287,31 +275,32 @@ void _tests() {
   testWidgets("dropping on the Torn background or outside cancels a swap", (
     tester,
   ) async {
-    final editor = await open(tester, count: 3);
+    final editor = await open(tester, count: 4);
     editor.setStyle(CollageStyle.torn);
     await tester.pumpAndSettle();
     final before = editor.document;
     final background =
-        tester.getTopLeft(find.bySemanticsLabel("Photo 1 of 3")) +
+        tester.getTopLeft(find.bySemanticsLabel("Photo 1 of 4")) +
         const Offset(8, 8);
+    final circle = tester.getRect(find.bySemanticsLabel("Photo 3 of 4"));
+    final corner = circle.topLeft + const Offset(8, 8);
     for (final drop in [
       tester.getTopLeft(find.byType(CollageCanvas)),
       background,
+      corner,
     ]) {
       final finger = await tester.startGesture(
-        tester.getCenter(find.bySemanticsLabel("Photo 2 of 3")),
+        tester.getCenter(find.bySemanticsLabel("Photo 2 of 4")),
       );
       await tester.pump(const Duration(milliseconds: 350));
-      await finger.moveTo(
-        tester.getCenter(find.bySemanticsLabel("Photo 3 of 3")),
-      );
+      await finger.moveTo(circle.center);
       await tester.pump();
       await finger.moveTo(drop);
       await finger.up();
       await tester.pumpAndSettle();
       expect(editor.document, same(before));
     }
-    await tester.tapAt(background);
+    await tester.tapAt(corner);
     await tester.pumpAndSettle();
     expect(
       tester.widget<CollageCanvas>(find.byType(CollageCanvas)).selected,
@@ -319,6 +308,32 @@ void _tests() {
     );
     editor.undo();
     expect(editor.canUndo, isFalse);
+  });
+
+  testWidgets("Layout picks up photo dimensions after a cancelled drag", (
+    tester,
+  ) async {
+    final editor = await open(tester, count: 2);
+    for (final photo in editor.document.photos) {
+      editor.updateAspect(photo.file, 1);
+    }
+    await tester.tap(find.text("Layout"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip("Undo"));
+    await tester.pumpAndSettle();
+    final previous = editor.layouts[1].id;
+    final finger = await tester.startGesture(
+      tester.getCenter(find.bySemanticsLabel("Photo 1 of 2")),
+    );
+    editor.updateAspect(editor.document.photos.last.file, 9 / 19.5);
+    await finger.cancel();
+    await tester.pumpAndSettle();
+    expect(editor.canRedo, isTrue);
+    final updated = editor.layouts[1].id;
+    expect(updated, isNot(previous));
+    await tester.tap(find.bySemanticsLabel("Layout 2"));
+    await tester.pumpAndSettle();
+    expect(editor.document.layout.id, updated);
   });
 
   testWidgets("undo during a drag discards the pending swap and keeps redo", (

@@ -1,4 +1,6 @@
+import "package:collection/collection.dart";
 import "package:flutter/foundation.dart";
+import "package:photos/models/file/extensions/file_props.dart";
 import "package:photos/models/file/file.dart";
 import "package:photos/ui/tools/collage/editor/collage_document.dart";
 import "package:photos/ui/tools/collage/editor/collage_layout.dart";
@@ -52,15 +54,18 @@ class CollageController extends ChangeNotifier {
   List<CollageLayout> get layouts =>
       document.layout.choices(document.shape, _ratios(document.photos));
 
+  CollageLayout _pageLayout(CollageShape shape, List<CollagePhoto> photos) =>
+      document.layout.isStrip
+      ? CollageLayout.initial(photos.length, shape)
+      : document.layout.adapted(shape, _ratios(photos));
+
   void setShape(CollageShape shape) {
     final current = document;
     if (shape == current.shape && !current.layout.isStrip) return;
     _commit(
       current.copyWith(
         shape: shape,
-        layout: current.layout.isStrip
-            ? CollageLayout.initial(current.photos.length, shape)
-            : current.layout.adapted(shape, _ratios(current.photos)),
+        layout: _pageLayout(shape, current.photos),
       ),
     );
   }
@@ -84,9 +89,7 @@ class CollageController extends ChangeNotifier {
         frame: style.frame,
         flip: 0,
         photos: photos,
-        layout: current.layout.isStrip
-            ? CollageLayout.initial(photos.length, current.shape)
-            : current.layout.adapted(current.shape, _ratios(photos)),
+        layout: _pageLayout(current.shape, photos),
       ),
     );
   }
@@ -137,10 +140,7 @@ class CollageController extends ChangeNotifier {
 
   void swap(int from, int to) {
     if (from == to) return;
-    final photos = [...document.photos];
-    photos[from] = document.photos[to];
-    photos[to] = document.photos[from];
-    _setPhotos(photos);
+    _setPhotos([...document.photos]..swap(from, to));
   }
 
   void commitCrop() {
@@ -178,9 +178,7 @@ class CollageController extends ChangeNotifier {
   }
 
   void releaseLayout() {
-    if (!layoutHeld) return;
-    _heldPhotos = null;
-    if (document.layout.isSmart) _refreshLayout();
+    if (layoutHeld) _refreshLayout();
   }
 
   void updateAspect(EnteFile file, double aspect) {
@@ -208,8 +206,6 @@ class CollageController extends ChangeNotifier {
   List<double> _ratios(List<CollagePhoto> photos) => photos.map((photo) {
     final file = photo.file;
     return _aspects[file] ??
-        (file.width > 0 && file.height > 0
-            ? file.width / file.height
-            : _fallbackPhotoAspect);
+        (file.hasDims ? file.width / file.height : _fallbackPhotoAspect);
   }).toList();
 }

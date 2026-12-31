@@ -8,6 +8,7 @@ import "package:photos/models/file/file.dart";
 import "package:photos/models/file/file_type.dart";
 import "package:photos/models/file_load_result.dart";
 import "package:photos/models/selected_files.dart";
+import "package:photos/services/filter/dedupe_by_upload_id.dart";
 import "package:photos/services/search_service.dart";
 import "package:photos/theme/colors.dart";
 import "package:photos/ui/components/base_bottom_sheet.dart";
@@ -195,12 +196,10 @@ class CollagePickedPhotos extends SelectedFiles {
       return;
     }
 
-    final uploads = <int>{};
+    final uploads = DedupeUploadIDFilter();
     final picks = <EnteFile>{};
     for (final file in _before.followedBy(_range)) {
-      if (file is DummyFile) continue;
-      final id = file.uploadedFileID;
-      if (id != null && !uploads.add(id)) continue;
+      if (file is DummyFile || !uploads.filter(file)) continue;
       picks.add(file);
       if (picks.length > limit) {
         if (!_limitShown) onFull();
