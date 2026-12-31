@@ -26,6 +26,7 @@ class TwoFactorSettingsPage extends StatefulWidget {
 
 class _TwoFactorSettingsPageState extends State<TwoFactorSettingsPage> {
   final _config = Configuration.instance;
+  final _passkeyService = PasskeyService();
   late StreamSubscription<UserDetailsChangedEvent> _userDetailsChangedEvent;
   late Future<bool?> _twoFactorStatus;
   final Logger _logger = Logger("TwoFactorSettingsPage");
@@ -49,6 +50,7 @@ class _TwoFactorSettingsPageState extends State<TwoFactorSettingsPage> {
   @override
   void dispose() {
     _userDetailsChangedEvent.cancel();
+    _passkeyService.dispose();
     super.dispose();
   }
 
@@ -202,6 +204,6 @@ class _TwoFactorSettingsPageState extends State<TwoFactorSettingsPage> {
       );
       if (!context.mounted || openBrowser != true) return;
     }
-    await PasskeyService.instance.openPasskeyPage(context);
+    await _passkeyService.openPasskeyPage(context);
   }
 }

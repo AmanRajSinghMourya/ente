@@ -208,7 +208,7 @@ class FamilyMember {
 class ProfileData {
   bool isEmailMFAEnabled;
   bool? isTwoFactorEnabled;
-  final int? passkeyCount;
+  int? passkeyCount;
 
   ProfileData({
     this.isEmailMFAEnabled = false,

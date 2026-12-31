@@ -5,10 +5,12 @@ import "package:photos/utils/dialog_util.dart";
 import 'package:url_launcher/url_launcher_string.dart';
 
 class PasskeyService {
-  PasskeyService._privateConstructor();
-  static final PasskeyService instance = PasskeyService._privateConstructor();
-
   AppLifecycleListener? _browserListener;
+
+  void dispose() {
+    _browserListener?.dispose();
+    _browserListener = null;
+  }
 
   Future<void> openPasskeyPage(
     BuildContext context, {
@@ -17,23 +19,24 @@ class PasskeyService {
     try {
       final url = await UserService.instance.passkeyManagementUrl();
       if (!context.mounted) return;
+      _browserListener?.dispose();
+      _browserListener = AppLifecycleListener(
+        onResume: () {
+          dispose();
+          if (onResume != null) {
+            onResume();
+          } else {
+            UserService.instance.getUserDetails().ignore();
+          }
+        },
+      );
       final launched = await launchUrlString(
         url,
         mode: LaunchMode.externalApplication,
       );
-      if (!launched || !context.mounted) return;
-
-      _browserListener?.dispose();
-      _browserListener = AppLifecycleListener(
-        onResume: () {
-          _browserListener?.dispose();
-          _browserListener = null;
-          if (!context.mounted) return;
-          UserService.instance.getUserDetails().ignore();
-          onResume?.call();
-        },
-      );
+      if (!launched) dispose();
     } catch (e) {
+      dispose();
       Logger('PasskeyService').severe("failed to open passkey page", e);
       if (!context.mounted) return;
       showGenericErrorDialog(context: context, error: e).ignore();

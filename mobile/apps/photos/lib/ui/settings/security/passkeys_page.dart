@@ -1,4 +1,6 @@
+import "dart:async";
 import "dart:convert";
+import "dart:io";
 
 import "package:ente_components/ente_components.dart";
 import "package:ente_components/hugeicons.dart";
@@ -8,6 +10,8 @@ import "package:ente_strings/ente_strings.dart";
 import "package:intl/intl.dart" show DateFormat;
 import "package:logging/logging.dart";
 import "package:material_ui/material_ui.dart";
+import "package:photos/core/event_bus.dart";
+import "package:photos/events/passkeys_changed_event.dart";
 import "package:photos/service_locator.dart";
 import "package:photos/services/account/passkey_service.dart";
 import "package:photos/services/account/user_service.dart";
@@ -23,7 +27,24 @@ class PasskeysPage extends StatefulWidget {
 }
 
 class _PasskeysPageState extends State<PasskeysPage> {
+  final _passkeyService = PasskeyService();
+  late final StreamSubscription<PasskeysChangedEvent> _passkeysChanged;
   late Future<List<Passkey>?> _passkeys = _load();
+
+  @override
+  void initState() {
+    super.initState();
+    _passkeysChanged = Bus.instance.on<PasskeysChangedEvent>().listen(
+      (_) => _refresh(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _passkeysChanged.cancel();
+    _passkeyService.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -35,28 +56,32 @@ class _PasskeysPageState extends State<PasskeysPage> {
       builder: (context, snapshot) {
         final done = snapshot.connectionState == ConnectionState.done;
         final keys = done ? snapshot.data : null;
-        final empty = keys?.isEmpty ?? false;
         final atLimit = (keys?.length ?? 0) >= 10;
         final addButton = ButtonComponent(
           label: l10n.addAPasskey,
           variant: ButtonComponentVariant.secondary,
           isDisabled: atLimit,
           shouldShowSuccessState: false,
-          onTap: () => PasskeyService.instance.openPasskeyPage(
-            context,
-            onResume: _refresh,
-          ),
+          onTap: () =>
+              _passkeyService.openPasskeyPage(context, onResume: _refresh),
         );
         return SettingsPageScaffold(
           title: l10n.passkeys,
-          bottomNavigationBar: empty
+          bottomNavigationBar: keys != null && keys.isNotEmpty
               ? SafeArea(
                   top: false,
                   minimum: const EdgeInsets.all(Spacing.lg),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     spacing: Spacing.md,
-                    children: [_note(l10n.passkeysAddedInBrowser), addButton],
+                    children: [
+                      addButton,
+                      _note(
+                        atLimit
+                            ? l10n.passkeyLimitReached
+                            : l10n.passkeysDescription,
+                      ),
+                    ],
                   ),
                 )
               : null,
@@ -74,7 +99,7 @@ class _PasskeysPageState extends State<PasskeysPage> {
                 variant: ButtonComponentVariant.secondary,
                 onTap: _refresh,
               ),
-            ] else if (empty)
+            ] else if (keys.isEmpty)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: Spacing.xl),
                 constraints: BoxConstraints(minHeight: contentHeight),
@@ -90,25 +115,22 @@ class _PasskeysPageState extends State<PasskeysPage> {
                       ),
                     ),
                     Text(
-                      l10n.noPasskeysDescription,
+                      Platform.isIOS
+                          ? l10n.noPasskeysDescription
+                          : l10n.noPasskeysDescriptionGeneric,
                       textAlign: TextAlign.center,
                       style: TextStyles.body.copyWith(color: colors.textLight),
                     ),
+                    addButton,
+                    _note(l10n.passkeysAddedInBrowser),
                   ],
                 ),
               )
-            else ...[
+            else
               Column(
                 spacing: Spacing.sm,
                 children: keys.map(_passkeyRow).toList(),
               ),
-              const SizedBox(height: Spacing.xxl),
-              addButton,
-              const SizedBox(height: Spacing.md),
-              _note(
-                atLimit ? l10n.passkeyLimitReached : l10n.passkeysDescription,
-              ),
-            ],
           ],
         );
       },
@@ -160,29 +182,38 @@ class _PasskeysPageState extends State<PasskeysPage> {
     return showBottomSheetComponent<void>(
       context: context,
       builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => BottomSheetComponent(
-          title: l10n.renamePasskey,
-          isKeyboardAware: true,
-          content: TextInputComponent(
-            initialValue: passkey.friendlyName,
-            autofocus: true,
-            autocorrect: false,
-            onChanged: (value) => setSheetState(() => name = value.trim()),
-          ),
-          actions: [
-            ButtonComponent(
-              label: l10n.save,
-              isDisabled:
-                  name.isEmpty ||
-                  name == passkey.friendlyName ||
-                  utf8.encode(name).length > 256,
-              onTap: () => _update(
-                sheetContext,
-                UserService.instance.renamePasskey(passkey.id, name),
-              ),
+        builder: (context, setSheetState) {
+          final tooLong = utf8.encode(name).length > 256;
+          return BottomSheetComponent(
+            title: l10n.renamePasskey,
+            isKeyboardAware: true,
+            isScrollable: true,
+            shrinkWrap: true,
+            content: TextInputComponent(
+              initialValue: passkey.friendlyName,
+              autofocus: true,
+              autocorrect: false,
+              shouldUnfocusOnClearOrSubmit: true,
+              message: tooLong ? l10n.passkeyNameTooLong : null,
+              messageType: tooLong
+                  ? TextInputComponentMessageType.error
+                  : TextInputComponentMessageType.helper,
+              onChanged: (value) => setSheetState(() => name = value.trim()),
             ),
-          ],
-        ),
+            actions: [
+              ButtonComponent(
+                label: l10n.save,
+                isDisabled:
+                    name.isEmpty || name == passkey.friendlyName || tooLong,
+                shouldShowSuccessState: false,
+                onTap: () => _update(
+                  sheetContext,
+                  UserService.instance.renamePasskey(passkey.id, name),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -201,6 +232,7 @@ class _PasskeysPageState extends State<PasskeysPage> {
           ButtonComponent(
             label: l10n.delete,
             variant: ButtonComponentVariant.critical,
+            shouldShowSuccessState: false,
             onTap: () => _update(
               sheetContext,
               UserService.instance.deletePasskey(passkey.id),
@@ -221,9 +253,7 @@ class _PasskeysPageState extends State<PasskeysPage> {
       if (!await _fallBackToBrowser(error) && mounted) {
         await showGenericErrorBottomSheet(context: context, error: error);
       }
-      return;
     }
-    if (mounted) _refresh();
   }
 
   void _refresh() {

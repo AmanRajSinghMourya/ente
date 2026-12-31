@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:photos/core/configuration.dart';
 import 'package:photos/core/event_bus.dart';
 import "package:photos/events/account_configured_event.dart";
+import 'package:photos/events/passkeys_changed_event.dart';
 import 'package:photos/events/signed_in_event.dart';
 import 'package:photos/events/user_details_changed_event.dart';
 import 'package:photos/events/user_logged_out_event.dart';
@@ -62,6 +63,8 @@ class UserService {
   String? _accountsClientOrigin;
   StreamSubscription<UserLoggedOutEvent>? _loggedOutEventSubscription;
   StreamSubscription<SignedInEvent>? _signedInEventSubscription;
+  int _passkeyCountGeneration = 0;
+  int _lastAppliedPasskeyCountGeneration = 0;
 
   UsersGateway get _gateway => usersGateway;
 
@@ -253,6 +256,7 @@ class UserService {
 
   Future<UserDetails> getUserDetails() async {
     final email = _config.getEmail();
+    final generation = ++_passkeyCountGeneration;
     _logger.info("Fetching user details");
     final json = await _withCurrentAccount(
       AccountSettings.instance.host.session().accountDetailsJson,
@@ -262,6 +266,11 @@ class UserService {
     }
     final previousCount = getCachedUserDetails()?.profileData?.passkeyCount;
     final userDetails = UserDetails.fromJson(json);
+    if (generation < _lastAppliedPasskeyCountGeneration) {
+      userDetails.profileData?.passkeyCount = previousCount;
+    } else {
+      _lastAppliedPasskeyCountGeneration = generation;
+    }
     await _preferences.setString(keyUserDetails, userDetails.toJson());
 
     final profile = userDetails.profileData;
@@ -611,22 +620,52 @@ class UserService {
     await _saveUnlockedAccount(result);
   }
 
-  Future<List<Passkey>> listPasskeys() =>
-      _withCurrentAccount(AccountSettings.instance.host.session().listPasskeys);
+  Future<List<Passkey>> listPasskeys() async {
+    final generation = ++_passkeyCountGeneration;
+    final passkeys = await _withCurrentAccount(
+      AccountSettings.instance.host.session().listPasskeys,
+    );
+    if (generation < _lastAppliedPasskeyCountGeneration) return passkeys;
+    final details = getCachedUserDetails();
+    final profile = details?.profileData;
+    if (profile == null) return passkeys;
+    _lastAppliedPasskeyCountGeneration = generation;
+    if (profile.passkeyCount != passkeys.length) {
+      profile.passkeyCount = passkeys.length;
+      await _preferences.setString(keyUserDetails, details!.toJson());
+      Bus.instance.fire(UserDetailsChangedEvent());
+    }
+    return passkeys;
+  }
 
-  Future<void> renamePasskey(String id, String friendlyName) =>
-      _withCurrentAccount(
-        () => AccountSettings.instance.host.session().renamePasskey(
-          id: id,
-          friendlyName: friendlyName,
-        ),
-      );
+  Future<void> renamePasskey(String id, String friendlyName) async {
+    await _withCurrentAccount(
+      () => AccountSettings.instance.host.session().renamePasskey(
+        id: id,
+        friendlyName: friendlyName,
+      ),
+    );
+    Bus.instance.fire(PasskeysChangedEvent());
+  }
 
   Future<void> deletePasskey(String id) async {
     await _withCurrentAccount(
       () => AccountSettings.instance.host.session().deletePasskey(id: id),
     );
-    getUserDetails().ignore();
+    Bus.instance.fire(PasskeysChangedEvent());
+    final details = getUserDetails();
+    final generation = _passkeyCountGeneration;
+    unawaited(
+      details.then<void>(
+        (_) {},
+        onError: (Object error) {
+          if (generation == _passkeyCountGeneration &&
+              error != const AccountsError.sessionExpired()) {
+            listPasskeys().ignore();
+          }
+        },
+      ),
+    );
   }
 
   Future<String> passkeyManagementUrl() => _withCurrentAccount(

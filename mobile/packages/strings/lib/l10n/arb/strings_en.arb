@@ -2980,8 +2980,9 @@
     "description": "Search result label for files that do not have a manual location tag"
   },
   "noMatchesFound": "No matches found!",
-  "noPasskeysYet": "No passkeys yet",
   "noPasskeysDescription": "Use Face ID, Touch ID or a security key as your second factor when you log in.",
+  "noPasskeysDescriptionGeneric": "Use biometrics or a security key as your second factor when you log in.",
+  "noPasskeysYet": "No passkeys yet",
   "noPaymentAppFound": "No payment app found",
   "noPhotosFoundHere": "No photos found here",
   "noRecoveryKeyNoDecryption": "Due to the nature of our end-to-end encryption protocol, your data cannot be decrypted without your password or recovery key",
@@ -3167,6 +3168,7 @@
     "description": "Message when passkey verification is pending"
   },
   "passkeyLimitReached": "You’ve reached the limit of 10 passkeys. Delete one to add another.",
+  "passkeyNameTooLong": "Passkey name is too long. Try a shorter name.",
   "passkeys": "Passkeys",
   "@passkeys": {
     "description": "Settings row label for passkeys under two-factor authentication"

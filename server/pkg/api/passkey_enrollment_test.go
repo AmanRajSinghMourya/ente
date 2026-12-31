@@ -73,7 +73,10 @@ func newPasskeyEnrollmentTest(t *testing.T) *passkeyEnrollmentTest {
 	f.router.Use(requestid.New())
 	f.router.POST("/users/verify-email", f.handler.VerifyEmail)
 	f.router.GET("/users/accounts-token", am.TokenAuthMiddleware(nil), f.handler.GetAccountsToken)
-	f.router.GET("/passkeys", am.TokenOrJWTAuthMiddleware(jwt.ACCOUNTS), ph.GetPasskeys)
+	management := f.router.Group("/", am.TokenOrJWTAuthMiddleware(jwt.ACCOUNTS))
+	management.GET("/passkeys", ph.GetPasskeys)
+	management.PATCH("/passkeys/:passkeyID", ph.RenamePasskey)
+	management.DELETE("/passkeys/:passkeyID", ph.DeletePasskey)
 	protected := f.router.Group("/", am.TokenAuthMiddleware(jwt.ACCOUNTS.Ptr()))
 	protected.POST("/passkeys/registration/begin", ph.BeginRegistration)
 	protected.POST("/passkeys/registration/finish", ph.FinishRegistration)
@@ -235,20 +238,43 @@ func (f *passkeyEnrollmentTest) authenticate(a *passkeyTestAccount, id []byte) {
 func TestPasskeyManagementAuth(t *testing.T) {
 	f := newPasskeyEnrollmentTest(t)
 	a := f.account("management@example.com")
+	c := f.handler.UserController
 	for _, app := range []ente.App{ente.Photos, ente.Auth, ente.Locker, ente.Space} {
 		token := uuid.NewString()
-		require.NoError(t, f.handler.UserController.UserAuthRepo.AddToken(a.id, app, token, "127.0.0.1", "passkey-test"))
-		for _, tt := range []struct {
-			method, path string
-			status       int
-		}{
-			{"GET", "/passkeys", http.StatusOK},
-			{"POST", "/passkeys/registration/begin", http.StatusUnauthorized},
-			{"POST", "/passkeys/registration/finish", http.StatusUnauthorized},
-		} {
-			req := httptest.NewRequest(tt.method, tt.path, nil)
+		require.NoError(t, c.UserAuthRepo.AddToken(a.id, app, token, "127.0.0.1", "passkey-test"))
+		for _, path := range []string{"/passkeys/registration/begin", "/passkeys/registration/finish"} {
+			req := httptest.NewRequest("POST", path, nil)
 			req.Header.Set("X-Client-Package", "io.ente."+string(app))
-			require.Equal(t, tt.status, f.sendRequest(tt.method, tt.path, token, req).Code, "%s %s", app, tt.path)
+			require.Equal(t, http.StatusUnauthorized, f.sendRequest("POST", path, token, req).Code, "%s %s", app, path)
+		}
+
+		accounts, err := c.GetSessionJWTToken(a.id, jwt.ACCOUNTS, token, app)
+		require.NoError(t, err)
+		payment, err := c.GetSessionJWTToken(a.id, jwt.PAYMENT, token, app)
+		require.NoError(t, err)
+		for _, credential := range []string{token, accounts} {
+			require.Equal(t, http.StatusOK, f.register(a, []byte(uuid.NewString())).Code)
+			keys, err := f.pk.GetUserPasskeys(a.id)
+			require.NoError(t, err)
+			require.Len(t, keys, 1)
+			path := "/passkeys/" + keys[0].ID.String()
+			for _, tt := range []struct {
+				method, path string
+			}{
+				{"PATCH", path + "?friendlyName=renamed"},
+				{"GET", "/passkeys"},
+				{"DELETE", path},
+			} {
+				require.Equal(t, http.StatusUnauthorized, f.send(tt.method, tt.path, payment, nil).Code, "%s %s %s", app, tt.method, tt.path)
+				req := httptest.NewRequest(tt.method, tt.path, nil)
+				req.Header.Set("X-Client-Package", "io.ente."+string(app))
+				res := f.sendRequest(tt.method, tt.path, credential, req)
+				require.Equal(t, http.StatusOK, res.Code, "%s %s %s", app, tt.method, tt.path)
+				if tt.method == "GET" {
+					require.Contains(t, res.Body.String(), "renamed")
+				}
+			}
+			f.counts(a, 0, 0)
 		}
 	}
 }
