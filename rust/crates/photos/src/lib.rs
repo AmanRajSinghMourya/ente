@@ -1,4 +1,5 @@
 pub mod calendar;
+pub mod collage;
 pub mod collections;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod db;

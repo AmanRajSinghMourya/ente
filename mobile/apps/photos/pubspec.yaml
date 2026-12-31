@@ -274,6 +274,7 @@ flutter:
     - assets/memories/
     - assets/video-editor/
     - assets/image-editor/
+    - assets/collage/
     - assets/icons/
     - assets/icons/nav_bar/
     - assets/launcher_icon/

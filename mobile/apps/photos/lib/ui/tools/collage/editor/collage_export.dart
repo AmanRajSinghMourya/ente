@@ -1,0 +1,208 @@
+import "dart:async";
+import "dart:typed_data";
+import "dart:ui" as ui;
+
+import "package:flutter/painting.dart" show BorderRadius;
+import "package:flutter_image_compress/flutter_image_compress.dart";
+import "package:photos/models/file/file.dart";
+import "package:photos/ui/tools/collage/editor/collage_board.dart";
+import "package:photos/ui/tools/collage/editor/collage_document.dart";
+import "package:photos/ui/tools/collage/editor/collage_images.dart";
+import "package:photos/ui/tools/collage/editor/collage_layout.dart";
+import "package:photos/ui/tools/collage/editor/collage_painter.dart";
+import "package:photos/ui/tools/collage/editor/collage_rive.dart";
+import "package:rive/rive.dart" as rive;
+
+const _exportSide = 4096;
+
+Future<Uint8List> exportCollage(CollageDocument document) async {
+  final image = await renderCollage(document);
+  final width = image.width;
+  final height = image.height;
+  final ByteData? png;
+  try {
+    png = await image.toByteData(format: ui.ImageByteFormat.png);
+  } finally {
+    image.dispose();
+  }
+  if (png == null) throw StateError("Could not encode the collage");
+  return FlutterImageCompress.compressWithList(
+    Uint8List.sublistView(png),
+    minWidth: width,
+    minHeight: height,
+    quality: 95,
+    format: CompressFormat.jpeg,
+  );
+}
+
+Future<ui.Image> renderCollage(CollageDocument document) async {
+  final ratio = document.ratio;
+  final size = ratio >= 1
+      ? ui.Size(_exportSide.toDouble(), (_exportSide / ratio).roundToDouble())
+      : ui.Size((_exportSide * ratio).roundToDouble(), _exportSide.toDouble());
+  final geometry = document.geometry(size);
+  if (document.style != CollageStyle.none) {
+    final file = await collageRiveFile;
+    if (file == null) throw StateError("Collage styles are unavailable");
+    return renderCollageBoard(file, document.style, geometry, (
+      index,
+      size,
+    ) async {
+      final photo = document.photos[index];
+      return (photo.file, await _renderTile(photo, size));
+    });
+  }
+
+  return rasterizeCollage(size, (canvas) async {
+    canvas.drawColor(document.frame.color, ui.BlendMode.src);
+    if (geometry.pageCorners != BorderRadius.zero) {
+      canvas.clipRRect(geometry.pageCorners.toRRect(ui.Offset.zero & size));
+    }
+    for (final (index, cell) in geometry.cells.indexed) {
+      final rect = cell.rect;
+      final bounds = ui.Rect.fromLTRB(
+        rect.left.roundToDouble(),
+        rect.top.roundToDouble(),
+        rect.right.roundToDouble(),
+        rect.bottom.roundToDouble(),
+      );
+      final tile = await _renderTile(document.photos[index], bounds.size);
+      try {
+        canvas.save();
+        if (cell.corners != BorderRadius.zero) {
+          canvas.clipRRect(cell.corners.toRRect(bounds));
+        }
+        canvas.drawImage(tile, bounds.topLeft, ui.Paint());
+        canvas.restore();
+      } finally {
+        tile.dispose();
+      }
+    }
+  });
+}
+
+Future<ui.Image> renderCollageBoard(
+  rive.File file,
+  CollageStyle style,
+  CollageGeometry geometry,
+  Future<(EnteFile, ui.Image)> Function(int, ui.Size) loadTile,
+) async {
+  final board = CollageBoard(file, style);
+  final photos = <CollageBoardPhoto>[];
+  try {
+    for (final (i, cell) in geometry.cells.indexed) {
+      final (photo, tile) = await loadTile(i, cell.rect.size);
+      try {
+        photos.add((
+          photo: CollagePhoto(photo),
+          picture: await collagePicture(tile),
+          cropping: false,
+        ));
+      } finally {
+        tile.dispose();
+      }
+    }
+    board.update(geometry, photos, layout: style, immediate: true);
+    return await _captureBoard(board, geometry.size);
+  } finally {
+    board.dispose();
+    for (final photo in photos) {
+      photo.picture.dispose();
+    }
+  }
+}
+
+Future<ui.Image> _captureBoard(CollageBoard board, ui.Size size) async {
+  final texture = rive.RiveNative.instance.makeRenderTexture();
+  final width = size.width.round();
+  final height = size.height.round();
+  try {
+    await texture.makeRenderTexture(width, height);
+    final background = board.style == CollageStyle.stamps
+        ? board.style.frame.color
+        : const ui.Color(0x00000000);
+    if (!texture.isReady || !texture.clear(background)) {
+      throw StateError("Could not initialize the collage texture");
+    }
+    board.paint(texture.renderer, ui.Offset.zero & size);
+    if (!texture.flush(1)) throw StateError("Could not draw the collage");
+
+    // RenderTexture.toImage freezes the first frame, which can still be blank.
+    const retry = Duration(milliseconds: 100);
+    const timeout = Duration(seconds: 6);
+    final timer = Stopwatch()..start();
+    do {
+      await Future<void>.delayed(retry);
+      final scene =
+          (ui.SceneBuilder()..addTexture(
+                texture.textureId,
+                width: size.width,
+                height: size.height,
+              ))
+              .build();
+      try {
+        final image = await scene.toImage(width, height);
+        var ready = false;
+        try {
+          ready = await _hasContent(image, size, board.style);
+          if (ready) return image;
+        } finally {
+          if (!ready) image.dispose();
+        }
+      } finally {
+        scene.dispose();
+      }
+    } while (timer.elapsed < timeout);
+    throw TimeoutException("Collage texture stayed empty", timeout);
+  } finally {
+    texture.dispose();
+  }
+}
+
+Future<bool> _hasContent(
+  ui.Image image,
+  ui.Size size,
+  CollageStyle style,
+) async {
+  const sample = ui.Size.square(16);
+  final probe = await rasterizeCollage(sample, (canvas) {
+    canvas.drawImageRect(
+      image,
+      ui.Offset.zero & size,
+      ui.Offset.zero & sample,
+      ui.Paint(),
+    );
+  });
+  try {
+    final pixels = await probe.toByteData();
+    if (pixels == null) return false;
+    final first = pixels.getUint32(0);
+    var hasDetail = false;
+    for (var i = 0; i < pixels.lengthInBytes; i += 4) {
+      if (pixels.getUint8(i + 3) < 250) return false;
+      if (pixels.getUint32(i) != first) hasDetail = true;
+    }
+    return style != CollageStyle.stamps || hasDetail;
+  } finally {
+    probe.dispose();
+  }
+}
+
+Future<ui.Image> _renderTile(CollagePhoto photo, ui.Size bounds) async {
+  final size = ui.Size(
+    bounds.width.roundToDouble(),
+    bounds.height.roundToDouble(),
+  );
+  final original = await loadCollageImage(
+    photo.file,
+    _exportSide,
+    cover: size * photo.zoom,
+  );
+  try {
+    return await rasterizeCollage(size, (canvas) {
+      paintCollagePhoto(canvas, ui.Offset.zero & size, original, photo);
+    });
+  } finally {
+    original.dispose();
+  }
+}
