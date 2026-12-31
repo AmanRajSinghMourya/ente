@@ -13,9 +13,12 @@ import "package:photos/ui/tools/collage/editor/collage_painter.dart";
 import "package:rive/rive.dart" as rive;
 
 final _logger = Logger("CollageRive");
-final _styles = _loadStyles();
+final collageRiveFile = _loadStyles();
 
 Future<rive.File?> _loadStyles() async {
+  if (!rive.RiveNative.isInitialized || !rive.Factory.rive.isSupported) {
+    return null;
+  }
   try {
     return await rive.File.asset(
       "assets/collage/collage.riv",
@@ -25,15 +28,6 @@ Future<rive.File?> _loadStyles() async {
     _logger.warning("Could not load collage styles", error, stack);
     return null;
   }
-}
-
-Future<rive.File?> collageRiveFile(CollageStyle style) async {
-  if (style == CollageStyle.none ||
-      !rive.RiveNative.isInitialized ||
-      !rive.Factory.rive.isSupported) {
-    return null;
-  }
-  return _styles;
 }
 
 Future<rive.RenderImage> collagePicture(ui.Image image) async {
@@ -55,7 +49,6 @@ final class CollageRive extends rive.ProceduralPainter {
   final _shown = Map<EnteFile, ui.Image>.identity();
   CollageBoard? _board;
   CollageBoard? _previous;
-  CollageStyle? _style;
   double _elapsed = 0;
   double _blend = 1;
   bool visible = false;
@@ -100,10 +93,7 @@ final class CollageRive extends rive.ProceduralPainter {
     required CollageGeometry geometry,
     required Map<EnteFile, ui.Image> images,
     required Size viewport,
-    required int source,
-    required int target,
-    required Offset? drag,
-    required bool cropping,
+    required int? adjusting,
     required bool immediate,
   }) {
     final photos = document.photos;
@@ -122,8 +112,7 @@ final class CollageRive extends rive.ProceduralPainter {
       return null;
     }
     try {
-      if (_style != document.style) {
-        _style = document.style;
+      if (_board?.style != document.style) {
         final board = CollageBoard(_file, document.style);
         _previous?.dispose();
         _previous = _board;
@@ -137,18 +126,15 @@ final class CollageRive extends rive.ProceduralPainter {
             (
               photo: photo,
               picture: _pictures[_shown[photo.file]]!,
-              drag: index == source ? drag : null,
-              cropping: cropping && index == source,
+              cropping: index == adjusting,
             ),
         ],
-        target: drag == null ? null : target,
         layout: (document.shape, document.flip, photos.length),
         immediate: immediate,
       );
     } catch (error, stack) {
       _logger.warning("Could not preview ${document.style.name}", error, stack);
-      _board?.dispose();
-      _board = null;
+      _clearBoards();
     }
     if (immediate || _board == null) _finishBlend();
     _discardUnused(images);
@@ -217,7 +203,6 @@ final class CollageRive extends rive.ProceduralPainter {
     _finishBlend();
     _board?.dispose();
     _board = null;
-    _style = null;
     _elapsed = 0;
     visible = false;
   }

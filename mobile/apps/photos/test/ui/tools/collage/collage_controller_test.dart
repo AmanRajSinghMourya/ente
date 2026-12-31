@@ -155,6 +155,12 @@ void _tests() {
     editor.updateAspect(files.first, 2 / 3);
     expect(height(), closeTo(.6, 1e-8));
     final corrected = editor.document;
+    expect(corrected.layout.id, "cols:2");
+    expect(editor.layouts, contains(corrected.layout));
+    expect(
+      corrected.layout.adapted(corrected.shape, [1, 1, 1]).cells,
+      hasLength(3),
+    );
     editor.updateAspect(files.first, 2 / 3);
     expect(editor.document, same(corrected));
     editor.redo();

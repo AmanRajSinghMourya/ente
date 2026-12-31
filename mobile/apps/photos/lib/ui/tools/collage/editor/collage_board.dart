@@ -2,7 +2,6 @@ import "dart:math" as math;
 
 import "package:flutter/foundation.dart";
 import "package:flutter/painting.dart";
-import "package:photos/ui/tools/collage/editor/collage_art.dart";
 import "package:photos/ui/tools/collage/editor/collage_document.dart";
 import "package:photos/ui/tools/collage/editor/collage_layout.dart";
 import "package:photos/ui/tools/collage/editor/collage_painter.dart";
@@ -11,7 +10,6 @@ import "package:rive/rive.dart" as rive;
 typedef CollageBoardPhoto = ({
   CollagePhoto photo,
   rive.RenderImage picture,
-  Offset? drag,
   bool cropping,
 });
 
@@ -45,7 +43,6 @@ class CollageBoard {
   final _bindings = <String, rive.ViewModelInstanceValue>{};
   final _slots = List<CollageBoardPhoto?>.filled(collageMaxPhotos, null);
   Object? _layout;
-  bool _hiding = false;
   CollageGeometry? _nextDecor;
   double _decorTime = 0;
   VoidCallback? _restoreOrder;
@@ -58,7 +55,6 @@ class CollageBoard {
     List<CollageBoardPhoto> photos, {
     required Object layout,
     required bool immediate,
-    int? target,
   }) {
     final settle = immediate || _layout == null;
     final height = geometry.size.height / geometry.unit;
@@ -76,21 +72,16 @@ class CollageBoard {
         _number("leavesScale", height / portraitHeight);
       }
     }
-    final held = photos.indexWhere((photo) => photo.drag != null);
-    _bindPhotos(geometry, photos, settle, held, target);
-    final hide =
-        (style == CollageStyle.magnets || style == CollageStyle.stamps) &&
-        held >= 0;
-    if (settle || hide) {
+    _bindPhotos(geometry, photos, settle);
+    if (settle) {
       _nextDecor = null;
-      _showDecor(!hide);
-    } else if (_layout != layout || _hiding) {
+      _showDecor(true);
+    } else if (_layout != layout) {
       _showDecor(false);
       _decorTime = 0;
       _nextDecor = geometry;
     }
     _layout = layout;
-    _hiding = hide;
     if (_nextDecor == null) _placeDecor(geometry);
     if (settle) {
       for (var i = 0; i < 3; i++) {
@@ -151,8 +142,6 @@ class CollageBoard {
     CollageGeometry geometry,
     List<CollageBoardPhoto> photos,
     bool settle,
-    int held,
-    int? target,
   ) {
     _restoreOrder = null;
     final files = {for (final entry in photos) entry.photo.file};
@@ -162,7 +151,6 @@ class CollageBoard {
       _number("$name/show", 0);
       if (slot != null) {
         _binding("$name/picture", _data.image).value = null;
-        _binding("$name/held", _data.boolean).value = false;
         _slots[i] = null;
       }
     }
@@ -174,7 +162,7 @@ class CollageBoard {
       final slot = previous < 0 ? _slots.indexOf(null) : previous;
       _bindPhoto(
         slot,
-        geometry.cells[held >= 0 && i == target ? held : i],
+        geometry.cells[i],
         photo,
         geometry.unit,
         settle || previous < 0,
@@ -182,7 +170,7 @@ class CollageBoard {
       order.add(slot);
     }
     final stack = [...order]..sort();
-    if (listEquals(order, stack) || held >= 0) {
+    if (listEquals(order, stack)) {
       return;
     }
     void stackPhotos() {
@@ -206,14 +194,14 @@ class CollageBoard {
     double unit,
     bool settle,
   ) {
-    final (:picture, :photo, :drag, :cropping) = entry;
+    final (:picture, :photo, :cropping) = entry;
     final name = "photo${index + 1}";
     final changed = !identical(_slots[index]?.picture, picture);
     if (changed) _binding("$name/picture", _data.image).value = picture;
     _slots[index] = entry;
     final size = Size(picture.width.toDouble(), picture.height.toDouble());
     final crop = CollageCrop(photo, size, cell.rect.size);
-    final center = (cell.rect.center + (drag ?? Offset.zero)) / unit;
+    final center = cell.rect.center / unit;
     final width = cell.rect.width / unit;
     final height = cell.rect.height / unit;
     final (pad, paper) = switch (cell.mat) {
@@ -224,8 +212,7 @@ class CollageBoard {
       CollageMat.square => (cell.pad / unit, 3.0),
       CollageMat.round => (cell.pad / unit, 4.0),
     };
-    _binding("$name/held", _data.boolean).value = drag != null;
-    _number("$name/moveTime", settle || drag != null ? 0 : _glide);
+    _number("$name/moveTime", settle ? 0 : _glide);
     _number("$name/shapeTime", settle ? 0 : _glide);
     _number("$name/pictureTime", settle || cropping || changed ? 0 : _glide);
     _number("$name/x", center.dx);
@@ -233,14 +220,13 @@ class CollageBoard {
     _number("$name/width", width);
     _number("$name/height", height);
     _number("$name/corner", cell.corners.topLeft.x / unit);
-    _number("$name/turn", drag == null ? cell.angle * math.pi / 180 : 0);
+    _number("$name/turn", cell.angle * math.pi / 180);
     _number("$name/pictureX", crop.offset.dx / unit);
     _number("$name/pictureY", crop.offset.dy / unit);
     _number("$name/pictureScale", crop.scale / unit);
-    _number("$name/pictureTurn", 0);
     _number("$name/pad", pad);
     _number("$name/paper", paper);
-    _number("$name/show", drag == null ? 1 : 0);
+    _number("$name/show", 1);
   }
 
   void _showDecor(bool show) {
@@ -315,4 +301,77 @@ double _stampPaper(double side) {
   const grid = 27.4;
   final teeth = math.max(2, ((side + 2 * paperInset) / grid).round());
   return 42.6 + 26.5 * (teeth - 1);
+}
+
+const _ringDiameter = 132;
+const _postmarkAngle = -14.0;
+
+extension _CollageArtPlacement on CollageGeometry {
+  Offset get daisyCenter {
+    final photo = cells[1].rect;
+    return Offset(
+      photo.left - size.width * 0.005,
+      photo.top + photo.height * 0.7,
+    );
+  }
+
+  Offset get postmarkCenter {
+    final ring = postmark!;
+    return ring.center +
+        Offset.fromDirection(
+          _postmarkAngle * math.pi / 180,
+          ring.width * 84 / _ringDiameter,
+        );
+  }
+
+  ({
+    double barHeight,
+    double barStep,
+    Offset zig,
+    Offset curl,
+    double curlMirror,
+    List<Offset> stars,
+  })
+  get doodles {
+    final bars = grain!.bars;
+    final high = grain!.upper;
+    final low = grain!.lower;
+    final width = size.width;
+    final right = bars.left > width * 0.4;
+    final u = width / 100;
+    final up = bars.top < size.height / 2;
+    final sign = right ? 1.0 : -1.0;
+    double far(double x) => right ? x : width - x;
+    final gap = u * 1.3;
+    final barHeight = (bars.height - 2 * gap) / 3;
+    return (
+      barHeight: barHeight,
+      barStep: barHeight + gap,
+      zig: Offset(
+        right ? bars.right - u * 9 : bars.left + u * 2,
+        bars.bottom - u * 1.5,
+      ),
+      curl: Offset(
+        far((low.left < width / 2 ? low.left : width - low.right) - u * 1.2),
+        math.min(low.top + u * 7, low.bottom - u * 23),
+      ),
+      curlMirror: sign,
+      stars: [
+        Offset((right ? high.right : high.left) + sign * u * 4.5, high.top - u),
+        Offset(
+          right ? high.left - u * 5 : high.right + u * 5,
+          size.height * 0.1 + u * (up || cells.length > 6 ? -4.5 : 0.6),
+        ),
+        Offset(far(u * 5), size.height * 0.5),
+        Offset(
+          right ? bars.right + u * 4 : bars.left - u * 4,
+          bars.top + u * 2,
+        ),
+        Offset(
+          width / 2 + sign * u * 3,
+          up ? size.height * 0.93 : bars.bottom + u * 5,
+        ),
+      ],
+    );
+  }
 }

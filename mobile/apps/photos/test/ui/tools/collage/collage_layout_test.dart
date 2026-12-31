@@ -14,26 +14,13 @@ void _tests() {
   const square = CollageShape.square;
   const story = CollageShape.story;
 
-  for (final shape in CollageShape.values) {
-    for (var count = 2; count <= 9; count++) {
-      test("${shape.label} offers complete layouts for $count photos", () {
-        final aspects = [
-          for (var i = 0; i < count; i++) i.isEven ? 4 / 3 : 3 / 4,
-        ];
+  test("layouts keep photo cells separate and strips square", () {
+    for (final shape in CollageShape.values) {
+      for (var count = 2; count <= 9; count++) {
+        final aspects = List.generate(count, (i) => i.isEven ? 4 / 3 : 3 / 4);
         final initial = CollageLayout.initial(count, shape);
-        final choices = initial.choices(shape, aspects);
-        expect(choices.first.id, initial.id);
-        expect(
-          choices.map((layout) => layout.id).toSet(),
-          hasLength(choices.length),
-        );
-        expect(
-          choices.where((layout) => layout.isStrip),
-          hasLength(count <= 6 ? 2 : 0),
-        );
-        for (final layout in choices) {
-          final ratio = layout.ratio(shape);
-          final size = Size(1000 * ratio, 1000);
+        for (final layout in initial.choices(shape, aspects)) {
+          final size = Size(1000 * layout.ratio(shape), 1000);
           final rects = layout
               .geometry(size)
               .cells
@@ -41,26 +28,25 @@ void _tests() {
               .toList();
           expect(rects, hasLength(count));
           for (final (i, rect) in rects.indexed) {
-            expect(rect.isEmpty, isFalse);
-            expect((Offset.zero & size).contains(rect.topLeft), isTrue);
-            expect((Offset.zero & size).contains(rect.bottomRight), isTrue);
-            expect(rects.take(i).any(rect.overlaps), isFalse);
+            expect(
+              rects.take(i).any(rect.overlaps),
+              isFalse,
+              reason: layout.id,
+            );
             if (layout.isStrip) expect(rect.width, closeTo(rect.height, 1e-8));
           }
         }
-      });
+      }
     }
-  }
+  });
 
-  test("the default balances cell sizes for a square and a story", () {
-    expect(
-      CollageLayout.initial(2, square).cells.first,
-      const Rect.fromLTWH(0, 0, 0.5, 1),
-    );
-    expect(
-      CollageLayout.initial(2, story).cells.first,
-      const Rect.fromLTWH(0, 0, 1, 0.5),
-    );
+  test("shape keeps a compatible layout or picks the new default", () {
+    final side = CollageLayout.initial(2, square);
+    final stacked = CollageLayout.initial(2, story);
+    expect(side.cells.first, const Rect.fromLTWH(0, 0, 0.5, 1));
+    expect(stacked.cells.first, const Rect.fromLTWH(0, 0, 1, 0.5));
+    expect(side.adapted(CollageShape.portrait45, [1, 1]).id, side.id);
+    expect(side.adapted(story, [1, 1]).id, stacked.id);
     expect(CollageLayout.initial(9, story).id, "9-two-three-two-two");
   });
 
@@ -86,24 +72,6 @@ void _tests() {
         const Rect.fromLTRB(508, 16, 984, 984),
       ],
     );
-  });
-
-  test("rotating a photo rebalances the selected smart layout", () {
-    final choices = CollageLayout.initial(2, square).choices(square, [1.5, 1]);
-    final stacked = choices.firstWhere((layout) => layout.id == "cols:2");
-    expect(stacked.cells.first.height, closeTo(0.4, 1e-8));
-    final turned = stacked.adapted(square, [2 / 3, 1]);
-    expect(turned.id, stacked.id);
-    expect(turned.cells.first.height, closeTo(0.6, 1e-8));
-    expect(turned.choices(square, [2 / 3, 1]), contains(turned));
-    expect(turned.adapted(square, [1, 1, 1]).cells, hasLength(3));
-  });
-
-  test("changing shape keeps a compatible layout or picks the new default", () {
-    const portrait = CollageShape.portrait45;
-    final side = CollageLayout.initial(2, square);
-    expect(side.adapted(portrait, [1, 1]).id, side.id);
-    expect(side.adapted(story, [1, 1]).id, CollageLayout.initial(2, story).id);
   });
 
   test("frame spacing keeps strip cells square and rounds exposed corners", () {

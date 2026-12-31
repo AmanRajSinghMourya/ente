@@ -1,12 +1,10 @@
 import "dart:async";
-import "dart:math" as math;
 import "dart:typed_data";
 import "dart:ui" as ui;
 
 import "package:flutter/painting.dart" show BorderRadius;
 import "package:flutter_image_compress/flutter_image_compress.dart";
-import "package:logging/logging.dart";
-import "package:photos/ui/tools/collage/editor/collage_art.dart";
+import "package:photos/models/file/file.dart";
 import "package:photos/ui/tools/collage/editor/collage_board.dart";
 import "package:photos/ui/tools/collage/editor/collage_document.dart";
 import "package:photos/ui/tools/collage/editor/collage_images.dart";
@@ -43,96 +41,68 @@ Future<ui.Image> renderCollage(CollageDocument document) async {
       ? ui.Size(_exportSide.toDouble(), (_exportSide / ratio).roundToDouble())
       : ui.Size((_exportSide * ratio).roundToDouble(), _exportSide.toDouble());
   final geometry = document.geometry(size);
-  final file = await collageRiveFile(document.style);
-  if (file != null) {
-    try {
-      return await _renderBoard(file, document, geometry);
-    } catch (error, stack) {
-      Logger(
-        "CollageExport",
-      ).warning("Could not render Rive collage", error, stack);
-    }
-  }
-  final art = await CollageArt.load(document.style);
-  try {
-    return await rasterizeCollage(size, (canvas) async {
-      canvas.drawColor(document.frame.color, ui.BlendMode.src);
-      if (geometry.pageCorners != BorderRadius.zero) {
-        canvas.clipRRect(geometry.pageCorners.toRRect(ui.Offset.zero & size));
-      }
-      art.paintPage(canvas, geometry);
-      for (final (index, cell) in geometry.cells.indexed) {
-        final rect = cell.rect;
-        final bounds = cell.angle == 0 && cell.mat == CollageMat.none
-            ? ui.Rect.fromLTRB(
-                rect.left.roundToDouble(),
-                rect.top.roundToDouble(),
-                rect.right.roundToDouble(),
-                rect.bottom.roundToDouble(),
-              )
-            : rect;
-        final tile = await _renderTile(document.photos[index], bounds.size);
-        try {
-          canvas.save();
-          if (cell.angle != 0) {
-            canvas
-              ..translate(rect.center.dx, rect.center.dy)
-              ..rotate(cell.angle * math.pi / 180)
-              ..translate(-rect.center.dx, -rect.center.dy);
-          }
-          art.paintCell(canvas, geometry, cell);
-          canvas.save();
-          if (cell.angle != 0 || cell.corners != BorderRadius.zero) {
-            canvas.clipRRect(cell.corners.toRRect(bounds));
-          }
-          canvas.drawImageRect(
-            tile,
-            ui.Rect.fromLTWH(
-              0,
-              0,
-              tile.width.toDouble(),
-              tile.height.toDouble(),
-            ),
-            bounds,
-            ui.Paint()..filterQuality = ui.FilterQuality.low,
-          );
-          canvas.restore();
-          art.paintEdge(canvas, geometry, cell);
-          canvas.restore();
-        } finally {
-          tile.dispose();
-        }
-      }
-      art.paintOver(canvas, geometry);
+  if (document.style != CollageStyle.none) {
+    final file = await collageRiveFile;
+    if (file == null) throw StateError("Collage styles are unavailable");
+    return renderCollageBoard(file, document.style, geometry, (
+      index,
+      size,
+    ) async {
+      final photo = document.photos[index];
+      return (photo.file, await _renderTile(photo, size));
     });
-  } finally {
-    art.dispose();
   }
+
+  return rasterizeCollage(size, (canvas) async {
+    canvas.drawColor(document.frame.color, ui.BlendMode.src);
+    if (geometry.pageCorners != BorderRadius.zero) {
+      canvas.clipRRect(geometry.pageCorners.toRRect(ui.Offset.zero & size));
+    }
+    for (final (index, cell) in geometry.cells.indexed) {
+      final rect = cell.rect;
+      final bounds = ui.Rect.fromLTRB(
+        rect.left.roundToDouble(),
+        rect.top.roundToDouble(),
+        rect.right.roundToDouble(),
+        rect.bottom.roundToDouble(),
+      );
+      final tile = await _renderTile(document.photos[index], bounds.size);
+      try {
+        canvas.save();
+        if (cell.corners != BorderRadius.zero) {
+          canvas.clipRRect(cell.corners.toRRect(bounds));
+        }
+        canvas.drawImage(tile, bounds.topLeft, ui.Paint());
+        canvas.restore();
+      } finally {
+        tile.dispose();
+      }
+    }
+  });
 }
 
-Future<ui.Image> _renderBoard(
+Future<ui.Image> renderCollageBoard(
   rive.File file,
-  CollageDocument document,
+  CollageStyle style,
   CollageGeometry geometry,
+  Future<(EnteFile, ui.Image)> Function(int, ui.Size) loadTile,
 ) async {
-  final board = CollageBoard(file, document.style);
+  final board = CollageBoard(file, style);
   final photos = <CollageBoardPhoto>[];
   try {
     for (final (i, cell) in geometry.cells.indexed) {
-      final photo = document.photos[i];
-      final tile = await _renderTile(photo, cell.rect.size);
+      final (photo, tile) = await loadTile(i, cell.rect.size);
       try {
         photos.add((
-          photo: CollagePhoto(photo.file),
+          photo: CollagePhoto(photo),
           picture: await collagePicture(tile),
-          drag: null,
           cropping: false,
         ));
       } finally {
         tile.dispose();
       }
     }
-    board.update(geometry, photos, layout: document.flip, immediate: true);
+    board.update(geometry, photos, layout: style, immediate: true);
     return await _captureBoard(board, geometry.size);
   } finally {
     board.dispose();

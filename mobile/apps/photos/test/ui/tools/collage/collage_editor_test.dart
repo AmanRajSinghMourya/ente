@@ -1,6 +1,7 @@
 import "dart:io";
 
 import "package:ente_strings/ente_strings.dart";
+import "package:flutter/gestures.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:image/image.dart" as img;
 import "package:material_ui/material_ui.dart";
@@ -56,59 +57,47 @@ void _tests() {
     return tester.widget<CollageCanvas>(find.byType(CollageCanvas)).controller;
   }
 
+  Future<void> tap(WidgetTester tester, Finder target) async {
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+  }
+
   testWidgets("remove a selected photo and undo the removal", (tester) async {
     final editor = await open(tester);
+    expect(find.text("Style"), findsNothing);
     final first = editor.document.photos.first;
-    await tester.tap(find.bySemanticsLabel("Photo 1 of 5"));
-    await tester.pumpAndSettle();
+    await tap(tester, find.bySemanticsLabel("Photo 1 of 5"));
     expect(find.text("Done"), findsOneWidget);
     expect(find.byTooltip("Replace"), findsOneWidget);
     expect(editor.canUndo, isFalse);
-    await tester.tap(find.byTooltip("Remove"));
-    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip("Remove"));
     expect(editor.document.photos, hasLength(4));
     expect(editor.document.photos, isNot(contains(first)));
     expect(find.text("Save"), findsOneWidget);
-    await tester.tap(find.byTooltip("Undo"));
-    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip("Undo"));
     expect(editor.document.photos.first, same(first));
-    await tester.tap(find.bySemanticsLabel("Photo 1 of 5"));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text("Done"));
-    await tester.pumpAndSettle();
+    await tap(tester, find.bySemanticsLabel("Photo 1 of 5"));
+    await tap(tester, find.text("Done"));
     expect(find.text("Save"), findsOneWidget);
     expect(editor.canUndo, isFalse);
     expect(editor.canRedo, isTrue);
   });
 
-  testWidgets("styles clear photo selection and cycle through layouts", (
-    tester,
-  ) async {
+  testWidgets("styled layouts cycle and preserve history", (tester) async {
     final editor = await open(tester);
-    Future<void> tap(Finder target) async {
-      await tester.tap(target);
-      await tester.pumpAndSettle();
-    }
-
-    await tap(find.bySemanticsLabel("Photo 1 of 5"));
-    await tap(find.text("Style"));
-    expect(editor.document.style, CollageStyle.torn);
-    expect(find.text("Save"), findsOneWidget);
-    await tap(find.text("Style"));
-    expect(editor.document.style, CollageStyle.magnets);
-    await tap(find.text("Style"));
-    expect(editor.document.style, CollageStyle.stamps);
-    await tap(find.text("Layout"));
+    editor.setStyle(CollageStyle.torn);
+    editor.setStyle(CollageStyle.stamps);
+    await tester.pumpAndSettle();
+    await tap(tester, find.text("Layout"));
     expect(editor.document.flip, 1);
-    await tap(find.bySemanticsLabel("Layout 2"));
-    await tap(find.byTooltip("Undo"));
+    await tap(tester, find.bySemanticsLabel("Layout 2"));
+    await tap(tester, find.byTooltip("Undo"));
     expect(editor.document.flip, 0);
-    await tap(find.byTooltip("Undo"));
-    await tap(find.byTooltip("Undo"));
+    await tap(tester, find.byTooltip("Undo"));
     expect(editor.document.style, CollageStyle.torn);
-    await tap(find.bySemanticsLabel("Layout 1"));
-    await tap(find.byTooltip("Redo"));
-    expect(editor.document.style, CollageStyle.magnets);
+    await tap(tester, find.bySemanticsLabel("Layout 1"));
+    await tap(tester, find.byTooltip("Redo"));
+    expect(editor.document.style, CollageStyle.stamps);
   });
 
   testWidgets("Grain layout thumbnails keep the 9:16 canvas ratio", (
@@ -118,27 +107,10 @@ void _tests() {
     editor.setShape(CollageShape.story);
     editor.setStyle(CollageStyle.grain);
     await tester.pumpAndSettle();
-    await tester.tap(find.text("Layout"));
-    await tester.pumpAndSettle();
+    await tap(tester, find.text("Layout"));
 
-    final thumbnail = tester.getSize(find.byType(CollageStyleIcon).first);
+    final thumbnail = tester.getSize(find.byType(CollageLayoutIcon).first);
     expect(thumbnail.aspectRatio, editor.document.ratio);
-  });
-
-  testWidgets("Torn paper puts the second photo over a fixed background", (
-    tester,
-  ) async {
-    final editor = await open(tester, count: 2);
-    await tester.tap(find.text("Style"));
-    await tester.pumpAndSettle();
-    expect(editor.document.style, CollageStyle.torn);
-    await tester.tap(find.bySemanticsLabel("Photo 2 of 2"));
-    await tester.pumpAndSettle();
-    expect(
-      tester.widget<CollageCanvas>(find.byType(CollageCanvas)).selected,
-      1,
-    );
-    expect(find.byTooltip("Replace"), findsOneWidget);
   });
 
   testWidgets(
@@ -150,10 +122,14 @@ void _tests() {
       final third = editor.document.photos.last;
       editor.remove(2);
       await tester.pumpAndSettle();
-      await tester.tap(find.text("Layout"));
-      await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel("Layout 1"));
-      await tester.pumpAndSettle();
+      await tap(tester, find.bySemanticsLabel("Photo 2 of 2"));
+      expect(
+        tester.widget<CollageCanvas>(find.byType(CollageCanvas)).selected,
+        1,
+      );
+      expect(find.byTooltip("Replace"), findsOneWidget);
+      await tap(tester, find.text("Layout"));
+      await tap(tester, find.bySemanticsLabel("Layout 1"));
       editor.add([third.file]);
       expect(editor.document.flip, 1);
     },
@@ -165,8 +141,7 @@ void _tests() {
     final editor = await open(tester);
     editor.setStyle(CollageStyle.stamps);
     await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel("Photo 3 of 5"));
-    await tester.pumpAndSettle();
+    await tap(tester, find.bySemanticsLabel("Photo 3 of 5"));
     tester.view.physicalSize = const Size(844, 230);
     await tester.pumpAndSettle();
     tester.view.physicalSize = const Size(844, 390);
@@ -185,7 +160,7 @@ void _tests() {
     final b = await tester.startGesture(
       tester.getCenter(find.bySemanticsLabel("Photo 3 of 5")),
     );
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(kLongPressTimeout);
     for (var i = 0; i < 5; i++) {
       await a.moveBy(const Offset(-8, 0));
       await b.moveBy(const Offset(8, 0));
@@ -272,43 +247,46 @@ void _tests() {
     },
   );
 
-  testWidgets("dropping on the Torn background or outside cancels a swap", (
-    tester,
-  ) async {
-    final editor = await open(tester, count: 4);
-    editor.setStyle(CollageStyle.torn);
-    await tester.pumpAndSettle();
-    final before = editor.document;
-    final background =
-        tester.getTopLeft(find.bySemanticsLabel("Photo 1 of 4")) +
-        const Offset(8, 8);
-    final circle = tester.getRect(find.bySemanticsLabel("Photo 3 of 4"));
-    final corner = circle.topLeft + const Offset(8, 8);
-    for (final drop in [
-      tester.getTopLeft(find.byType(CollageCanvas)),
-      background,
-      corner,
-    ]) {
-      final finger = await tester.startGesture(
-        tester.getCenter(find.bySemanticsLabel("Photo 2 of 4")),
-      );
-      await tester.pump(const Duration(milliseconds: 350));
-      await finger.moveTo(circle.center);
-      await tester.pump();
-      await finger.moveTo(drop);
-      await finger.up();
+  testWidgets(
+    "a tap on the same photo, Torn background or outside cancels a swap",
+    (tester) async {
+      final editor = await open(tester, count: 4);
+      editor.setStyle(CollageStyle.torn);
       await tester.pumpAndSettle();
-      expect(editor.document, same(before));
-    }
-    await tester.tapAt(corner);
-    await tester.pumpAndSettle();
-    expect(
-      tester.widget<CollageCanvas>(find.byType(CollageCanvas)).selected,
-      0,
-    );
-    editor.undo();
-    expect(editor.canUndo, isFalse);
-  });
+      final before = editor.document;
+      final background =
+          tester.getTopLeft(find.bySemanticsLabel("Photo 1 of 4")) +
+          const Offset(8, 8);
+      final source = find.bySemanticsLabel("Photo 2 of 4");
+      final corner = tester.getTopLeft(find.bySemanticsLabel("Photo 3 of 4"));
+      for (final target in [
+        tester.getCenter(source),
+        tester.getTopLeft(find.byType(CollageCanvas)),
+        background,
+        corner,
+      ]) {
+        await tester.longPress(source);
+        await tester.pumpAndSettle();
+        expect(find.byIcon(Icons.swap_horiz), findsOneWidget);
+        await tester.tapAt(target);
+        await tester.pumpAndSettle();
+        expect(find.byIcon(Icons.swap_horiz), findsNothing);
+        expect(find.byTooltip("Replace"), findsNothing);
+        expect(editor.document, same(before));
+      }
+      await tester.longPressAt(background);
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.swap_horiz), findsNothing);
+      await tester.tapAt(corner);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<CollageCanvas>(find.byType(CollageCanvas)).selected,
+        0,
+      );
+      editor.undo();
+      expect(editor.canUndo, isFalse);
+    },
+  );
 
   testWidgets("Layout picks up photo dimensions after a cancelled drag", (
     tester,
@@ -317,10 +295,8 @@ void _tests() {
     for (final photo in editor.document.photos) {
       editor.updateAspect(photo.file, 1);
     }
-    await tester.tap(find.text("Layout"));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip("Undo"));
-    await tester.pumpAndSettle();
+    await tap(tester, find.text("Layout"));
+    await tap(tester, find.byTooltip("Undo"));
     final previous = editor.layouts[1].id;
     final finger = await tester.startGesture(
       tester.getCenter(find.bySemanticsLabel("Photo 1 of 2")),
@@ -331,44 +307,37 @@ void _tests() {
     expect(editor.canRedo, isTrue);
     final updated = editor.layouts[1].id;
     expect(updated, isNot(previous));
-    await tester.tap(find.bySemanticsLabel("Layout 2"));
-    await tester.pumpAndSettle();
+    await tap(tester, find.bySemanticsLabel("Layout 2"));
     expect(editor.document.layout.id, updated);
   });
 
-  testWidgets("undo during a drag discards the pending swap and keeps redo", (
+  testWidgets("Done and Undo cancel a pending swap without an edit", (
     tester,
   ) async {
     final editor = await open(tester);
-    await tester.tap(find.text("4:5"));
-    await tester.pumpAndSettle();
-    final finger = await tester.startGesture(
-      tester.getCenter(find.bySemanticsLabel("Photo 1 of 5")),
-    );
-    await tester.pump(const Duration(milliseconds: 350));
-    await finger.moveTo(
-      tester.getCenter(find.bySemanticsLabel("Photo 2 of 5")),
-    );
-    await tester.pump();
-    await tester.tap(find.byTooltip("Undo"));
-    await finger.up();
-    await tester.pumpAndSettle();
+    await tap(tester, find.text("4:5"));
+    for (final action in [find.text("Done"), find.byTooltip("Undo")]) {
+      await tester.longPress(find.bySemanticsLabel("Photo 1 of 5"));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.swap_horiz), findsOneWidget);
+      await tap(tester, action);
+      expect(find.byIcon(Icons.swap_horiz), findsNothing);
+      expect(find.text("Save"), findsOneWidget);
+    }
+    await tap(tester, find.bySemanticsLabel("Photo 2 of 5"));
+    expect(find.byTooltip("Replace"), findsOneWidget);
     expect(editor.canUndo, isFalse);
     expect(editor.canRedo, isTrue);
-    expect(editor.document.photos.first.file.localID, "sample0");
   });
 
   testWidgets("the active layout opens frame controls and a drag is one edit", (
     tester,
   ) async {
     final editor = await open(tester);
-    await tester.tap(find.text("Layout"));
-    await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel("Photo 1 of 5"));
-    await tester.pumpAndSettle();
+    await tap(tester, find.text("Layout"));
+    await tap(tester, find.bySemanticsLabel("Photo 1 of 5"));
     final active = find.bySemanticsLabel("Layout 2");
-    await tester.tap(active);
-    await tester.pumpAndSettle();
+    await tap(tester, active);
     expect(find.text("Save"), findsOneWidget);
     expect(find.text("Outer"), findsOneWidget);
     final slider = find.byType(Slider);
@@ -383,21 +352,15 @@ void _tests() {
     await drag.up();
     await tester.pumpAndSettle();
     expect(editor.document.frame.outer, margin);
-    await tester.tap(find.byTooltip("Undo"));
-    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip("Undo"));
     expect(editor.document.frame.outer, 20);
-    await tester.tap(find.byTooltip("Redo"));
-    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip("Redo"));
     expect(editor.document.frame.outer, margin);
-    await tester.tap(find.text("Color"));
-    await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel("Color 2"));
-    await tester.pumpAndSettle();
+    await tap(tester, find.text("Color"));
+    await tap(tester, find.bySemanticsLabel("Color 2"));
     expect(editor.document.frame.color, Colors.black);
-    await tester.tap(find.text("Back"));
-    await tester.pumpAndSettle();
-    await tester.tap(active);
-    await tester.pumpAndSettle();
+    await tap(tester, find.text("Back"));
+    await tap(tester, active);
     expect(find.bySemanticsLabel("Color 2"), findsOneWidget);
   });
 
@@ -405,18 +368,15 @@ void _tests() {
     tester,
   ) async {
     final editor = await open(tester);
-    await tester.tap(find.text("Layout"));
-    await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel("Layout 2"));
-    await tester.pumpAndSettle();
+    await tap(tester, find.text("Layout"));
+    await tap(tester, find.bySemanticsLabel("Layout 2"));
     final finger = await tester.startGesture(
       tester.getCenter(find.byType(Slider)),
     );
     await finger.moveBy(const Offset(50, 0));
     await tester.pump();
     expect(editor.preview.frame.outer, greaterThan(20));
-    await tester.tap(find.byTooltip("Undo"));
-    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip("Undo"));
     await finger.moveBy(const Offset(15, 0));
     await finger.up();
     await tester.pumpAndSettle();
@@ -430,10 +390,8 @@ void _tests() {
       "pinch and margin undo in release order (frame first $frameFirst)",
       (tester) async {
         final editor = await open(tester, count: 2);
-        await tester.tap(find.text("Layout"));
-        await tester.pumpAndSettle();
-        await tester.tap(find.bySemanticsLabel("Layout 2"));
-        await tester.pumpAndSettle();
+        await tap(tester, find.text("Layout"));
+        await tap(tester, find.bySemanticsLabel("Layout 2"));
         final center = tester.getCenter(find.bySemanticsLabel("Photo 1 of 2"));
         editor.updateAspect(editor.document.photos.first.file, 2 / 3);
         final a = await tester.startGesture(center - const Offset(25, 0));
@@ -491,32 +449,33 @@ void _tests() {
     await open(tester, size: const Size(320, 640));
     expect(find.text("Save").hitTestable(), findsOneWidget);
     expect(find.text("Layout").hitTestable(), findsOneWidget);
-    await tester.tap(find.text("Layout"));
-    await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel("Layout 2"));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text("Color"));
-    await tester.pumpAndSettle();
+    await tap(tester, find.text("Layout"));
+    await tap(tester, find.bySemanticsLabel("Layout 2"));
+    await tap(tester, find.text("Color"));
     expect(find.text("Back").hitTestable(), findsOneWidget);
     expect(find.bySemanticsLabel("Color 2").hitTestable(), findsOneWidget);
   });
 
-  testWidgets("dragging over multiple cells swaps only the final pair", (
-    tester,
-  ) async {
+  testWidgets("a long press waits for a tap to swap photos", (tester) async {
     final editor = await open(tester);
     final original = editor.document;
     Offset center(int n) =>
         tester.getCenter(find.bySemanticsLabel("Photo $n of 5"));
     final finger = await tester.startGesture(center(1));
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(kLongPressTimeout);
     await finger.moveTo(center(2));
-    await tester.pump();
-    await finger.moveTo(center(4));
-    await tester.pump();
-    expect(editor.canUndo, isFalse);
+    final second = await tester.startGesture(center(4));
+    await second.up();
     await finger.up();
     await tester.pumpAndSettle();
+    expect(editor.document, same(original));
+    expect(editor.canUndo, isFalse);
+    expect(find.byIcon(Icons.swap_horiz), findsOneWidget);
+    expect(find.byTooltip("Replace"), findsNothing);
+    await tester.tapAt(center(4));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.swap_horiz), findsNothing);
+    expect(find.text("Save"), findsOneWidget);
     expect(editor.document.photos.map((p) => p.file.localID), [
       "sample3",
       "sample1",
@@ -532,15 +491,12 @@ void _tests() {
     tester,
   ) async {
     final editor = await open(tester, count: 9, size: const Size(844, 390));
-    await tester.tap(find.text("4:5"));
-    await tester.pumpAndSettle();
+    await tap(tester, find.text("4:5"));
     expect(editor.document.ratio, .8);
     final initial = editor.document.layout;
-    await tester.tap(find.text("Layout"));
-    await tester.pumpAndSettle();
+    await tap(tester, find.text("Layout"));
     expect(editor.document.layout.id, isNot(initial.id));
-    await tester.tap(find.bySemanticsLabel("Layout 1"));
-    await tester.pumpAndSettle();
+    await tap(tester, find.bySemanticsLabel("Layout 1"));
     expect(editor.document.layout.id, initial.id);
     expect(find.text("Add"), findsOneWidget);
     expect(find.text("Add").hitTestable(), findsNothing);

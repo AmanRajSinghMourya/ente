@@ -10,6 +10,7 @@ import "package:photos/ui/tools/collage/editor/collage_controller.dart";
 import "package:photos/ui/tools/collage/editor/collage_export.dart";
 import "package:photos/ui/tools/collage/editor/collage_layout.dart";
 import "package:photos/ui/tools/collage/editor/collage_photo_picker.dart";
+import "package:photos/ui/tools/collage/editor/collage_rive.dart";
 import "package:photos/ui/tools/collage/editor/collage_toolbar.dart";
 import "package:photos/utils/dialog_util.dart";
 
@@ -30,6 +31,7 @@ class _CollageEditorPageState extends State<CollageEditorPage> {
     ..addListener(_refresh);
   EnteFile? _selected;
   bool _saving = false;
+  bool _swapping = false;
 
   int get _selection => _controller.document.photos.indexWhere(
     (photo) => identical(photo.file, _selected),
@@ -37,7 +39,10 @@ class _CollageEditorPageState extends State<CollageEditorPage> {
 
   void _refresh() {
     setState(() {
-      if (_selection < 0) _selected = null;
+      if (_selection < 0) {
+        _selected = null;
+        _swapping = false;
+      }
     });
   }
 
@@ -62,29 +67,34 @@ class _CollageEditorPageState extends State<CollageEditorPage> {
           appBar: _appBar(),
           body: SafeArea(
             top: false,
-            child: Column(
-              children: [
-                Expanded(
-                  child: CollageCanvas(
-                    controller: _controller,
-                    selected: index,
-                    onSelect: _select,
-                    tools: index < 0
-                        ? null
-                        : CollagePhotoTools(
-                            onReplace: () => _pick(replace: index),
-                            onRemove: count > collageMinPhotos
-                                ? () => _controller.remove(index)
-                                : null,
-                          ),
+            child: FutureBuilder(
+              future: collageRiveFile,
+              builder: (context, styles) => Column(
+                children: [
+                  Expanded(
+                    child: CollageCanvas(
+                      controller: _controller,
+                      styles: styles.data,
+                      selected: index,
+                      onSelect: _select,
+                      tools: index < 0 || _swapping
+                          ? null
+                          : CollagePhotoTools(
+                              onReplace: () => _pick(replace: index),
+                              onRemove: count > collageMinPhotos
+                                  ? () => _controller.remove(index)
+                                  : null,
+                            ),
+                    ),
                   ),
-                ),
-                CollageToolbar(
-                  controller: _controller,
-                  onClearSelection: () => _select(null),
-                  onAdd: count < collageMaxPhotos ? () => _pick() : null,
-                ),
-              ],
+                  CollageToolbar(
+                    controller: _controller,
+                    styles: styles.data,
+                    onClearSelection: () => _select(null),
+                    onAdd: count < collageMaxPhotos ? () => _pick() : null,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -121,7 +131,9 @@ class _CollageEditorPageState extends State<CollageEditorPage> {
           ),
           IconButton(
             tooltip: strings.undo,
-            onPressed: _controller.canUndo ? _controller.undo : null,
+            onPressed: _controller.canUndo
+                ? () => _history(_controller.undo)
+                : null,
             icon: HugeIcon(
               icon: HugeIcons.strokeRoundedUndo03,
               color: _controller.canUndo ? colors.textBase : colors.textLight,
@@ -130,7 +142,9 @@ class _CollageEditorPageState extends State<CollageEditorPage> {
           const SizedBox(width: Spacing.md),
           IconButton(
             tooltip: strings.redo,
-            onPressed: _controller.canRedo ? _controller.redo : null,
+            onPressed: _controller.canRedo
+                ? () => _history(_controller.redo)
+                : null,
             icon: HugeIcon(
               icon: HugeIcons.strokeRoundedRedo03,
               color: _controller.canRedo ? colors.textBase : colors.textLight,
@@ -154,8 +168,17 @@ class _CollageEditorPageState extends State<CollageEditorPage> {
     );
   }
 
-  void _select(EnteFile? file) {
-    setState(() => _selected = identical(file, _selected) ? null : file);
+  void _history(VoidCallback edit) {
+    if (_swapping) _select(null);
+    edit();
+  }
+
+  void _select(EnteFile? file, {bool swap = false}) {
+    setState(() {
+      final same = identical(file, _selected) && swap == _swapping;
+      _selected = same ? null : file;
+      _swapping = swap && _selected != null;
+    });
   }
 
   Future<void> _pick({int? replace}) async {

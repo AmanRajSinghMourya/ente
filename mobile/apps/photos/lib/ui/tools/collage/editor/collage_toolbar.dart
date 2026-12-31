@@ -9,16 +9,19 @@ import "package:photos/ui/tools/collage/editor/collage_frame_panel.dart";
 import "package:photos/ui/tools/collage/editor/collage_layout.dart";
 import "package:photos/ui/tools/collage/editor/collage_style_icon.dart";
 import "package:photos/ui/tools/editor/image_editor/circular_icon_button.dart";
+import "package:rive/rive.dart" as rive;
 
 class CollageToolbar extends StatefulWidget {
   const CollageToolbar({
     required this.controller,
+    required this.styles,
     required this.onClearSelection,
     required this.onAdd,
     super.key,
   });
 
   final CollageController controller;
+  final rive.File? styles;
   final VoidCallback onClearSelection;
   final VoidCallback? onAdd;
 
@@ -95,7 +98,7 @@ class _CollageToolbarState extends State<CollageToolbar> {
                 color: colors.iconColor,
               )
             : styled
-            ? CollageStyleIcon.layout(
+            ? CollageLayoutIcon(
                 style,
                 document.photos.length,
                 shape,
@@ -136,7 +139,7 @@ class _CollageToolbarState extends State<CollageToolbar> {
                               CollageLayout.initial(4, CollageShape.square),
                               colors.iconColor,
                             )
-                          : CollageStyleIcon(choice),
+                          : CollageStyleIcon(widget.styles!, choice),
                     )
                 else
                   for (final choice in CollageShape.values)
@@ -198,18 +201,19 @@ class _CollageToolbarState extends State<CollageToolbar> {
                     ),
                   ),
                 ),
-                CircularIconButton(
-                  width: 84,
-                  label: strings.collageStyle,
-                  hugeIcon: HugeIcons.strokeRoundedPaintBoard,
-                  isSelected: _panel == _Panel.style,
-                  onTap: () {
-                    setState(() => _panel = _Panel.style);
-                    HapticFeedback.selectionClick();
-                    const styles = CollageStyle.values;
-                    _setStyle(styles[(style.index + 1) % styles.length]);
-                  },
-                ),
+                if (widget.styles != null)
+                  CircularIconButton(
+                    width: 84,
+                    label: strings.collageStyle,
+                    hugeIcon: HugeIcons.strokeRoundedPaintBoard,
+                    isSelected: _panel == _Panel.style,
+                    onTap: () {
+                      setState(() => _panel = _Panel.style);
+                      HapticFeedback.selectionClick();
+                      const styles = CollageStyle.values;
+                      _setStyle(styles[(style.index + 1) % styles.length]);
+                    },
+                  ),
                 CircularIconButton(
                   width: 84,
                   label: strings.layout,

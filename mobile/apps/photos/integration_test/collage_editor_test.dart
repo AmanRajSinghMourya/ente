@@ -15,6 +15,7 @@ import "package:photos/ui/tools/collage/editor/collage_canvas.dart";
 import "package:photos/ui/tools/collage/editor/collage_editor_page.dart";
 import "package:photos/ui/tools/collage/editor/collage_export.dart";
 import "package:photos/ui/tools/collage/editor/collage_layout.dart";
+import "package:photos/ui/tools/collage/editor/collage_style_icon.dart";
 import "package:rive/rive.dart" as rive;
 
 void main() {
@@ -61,24 +62,45 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final controller = tester
-        .widget<CollageCanvas>(find.byType(CollageCanvas))
-        .controller;
+    final canvas = find.byType(CollageCanvas);
+    final controller = tester.widget<CollageCanvas>(canvas).controller;
     await tester.tap(find.text("9:16"));
     await tester.pumpAndSettle();
-    final board = find.byType(rive.RiveProceduralRenderingWidget);
+    final board = find.descendant(
+      of: canvas,
+      matching: find.byType(rive.RiveProceduralRenderingWidget),
+    );
+    final styleButton = find.text("Style");
+    final thumbnails = find.descendant(
+      of: find.byType(CollageStyleIcon),
+      matching: find.byType(RawImage),
+    );
 
-    Future<void> nextStyle(CollageStyle style) async {
-      await tester.tap(find.text("Style"));
-      await tester.pumpAndSettle();
-      expect(controller.document.style, style);
-      for (var frame = 0; frame < 120 && !tester.any(board); frame++) {
+    Future<void> waitFor(Finder target, {int count = 1, String? reason}) async {
+      for (
+        var frame = 0;
+        frame < 120 && target.evaluate().length < count;
+        frame++
+      ) {
         await tester.pump(const Duration(milliseconds: 50));
       }
-      expect(board, findsOneWidget, reason: style.name);
+      expect(target, findsNWidgets(count), reason: reason);
     }
 
+    Future<void> nextStyle(CollageStyle style) async {
+      await tester.tap(styleButton);
+      await tester.pumpAndSettle();
+      expect(controller.document.style, style);
+      await waitFor(board, reason: style.name);
+    }
+
+    await tester.tap(find.bySemanticsLabel("Photo 1 of 2"));
+    await tester.pumpAndSettle();
+    expect(find.text("Done"), findsOneWidget);
+    await waitFor(styleButton);
     await nextStyle(CollageStyle.torn);
+    expect(find.text("Save"), findsOneWidget);
+    await waitFor(thumbnails, count: 4);
     await tester.tap(find.byTooltip("Undo"));
     await tester.pumpAndSettle();
     expect(controller.document.style, CollageStyle.none);

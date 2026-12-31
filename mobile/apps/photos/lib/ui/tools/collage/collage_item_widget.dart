@@ -1,6 +1,7 @@
 import "package:material_ui/material_ui.dart";
 import "package:photos/models/file/file.dart";
 import "package:photos/theme/ente_theme.dart";
+import "package:photos/ui/tools/collage/collage_common_widgets.dart";
 import "package:photos/ui/viewer/file/zoomable_image.dart";
 
 class CollageItemWidget extends StatelessWidget {
@@ -57,25 +58,7 @@ class CollageItemWidget extends StatelessWidget {
                 ),
               ),
             ),
-          if (isSelected)
-            IgnorePointer(
-              child: Align(
-                alignment: Alignment.topRight,
-                child: Container(
-                  margin: const EdgeInsets.all(8),
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: colorScheme.backgroundElevated,
-                    borderRadius: const BorderRadius.all(Radius.circular(8)),
-                  ),
-                  child: Icon(
-                    Icons.swap_horiz,
-                    size: 16,
-                    color: colorScheme.primary500,
-                  ),
-                ),
-              ),
-            ),
+          if (isSelected) const CollageSwapBadge(),
         ],
       ),
     );
