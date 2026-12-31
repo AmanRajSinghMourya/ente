@@ -3,6 +3,7 @@ import "dart:async";
 import "package:ente_components/ente_components.dart";
 import "package:ente_components/hugeicons.dart";
 import "package:ente_lock_screen/local_authentication_service.dart";
+import "package:ente_pure_utils/ente_pure_utils.dart";
 import "package:ente_strings/ente_strings.dart";
 import "package:logging/logging.dart";
 import "package:material_ui/material_ui.dart";
@@ -12,6 +13,7 @@ import "package:photos/events/user_details_changed_event.dart";
 import "package:photos/service_locator.dart";
 import "package:photos/services/account/passkey_service.dart";
 import "package:photos/services/account/user_service.dart";
+import "package:photos/ui/settings/security/passkeys_page.dart";
 
 class TwoFactorSettingsPage extends StatefulWidget {
   const TwoFactorSettingsPage({super.key, this.initialTwoFactorStatus});
@@ -24,6 +26,7 @@ class TwoFactorSettingsPage extends StatefulWidget {
 
 class _TwoFactorSettingsPageState extends State<TwoFactorSettingsPage> {
   final _config = Configuration.instance;
+  final _passkeyService = PasskeyService();
   late StreamSubscription<UserDetailsChangedEvent> _userDetailsChangedEvent;
   late Future<bool?> _twoFactorStatus;
   final Logger _logger = Logger("TwoFactorSettingsPage");
@@ -47,12 +50,16 @@ class _TwoFactorSettingsPageState extends State<TwoFactorSettingsPage> {
   @override
   void dispose() {
     _userDetailsChangedEvent.cancel();
+    _passkeyService.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.strings;
+    final colors = context.componentColors;
+    final profile = UserService.instance.getCachedUserDetails()?.profileData;
+    final count = profile?.passkeyCount;
 
     return SettingsPageScaffold(
       title: l10n.twoFactorAuthTitle,
@@ -66,6 +73,23 @@ class _TwoFactorSettingsPageState extends State<TwoFactorSettingsPage> {
         SettingsItem(
           title: l10n.passkeys,
           icon: HugeIcons.strokeRoundedFingerAccess,
+          trailing: count == null
+              ? null
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: Spacing.xs,
+                  children: [
+                    Text(
+                      count == 0 ? l10n.passkeysOff : count.toString(),
+                      style: TextStyles.body.copyWith(color: colors.textLight),
+                    ),
+                    Icon(
+                      Icons.chevron_right_outlined,
+                      color: colors.textLight,
+                      size: IconSizes.medium,
+                    ),
+                  ],
+                ),
           onTap: () async => _onPasskeyTap(context),
         ),
       ],
@@ -172,8 +196,14 @@ class _TwoFactorSettingsPageState extends State<TwoFactorSettingsPage> {
   Future<void> _onPasskeyTap(BuildContext context) async {
     final hasAuthenticated = await LocalAuthenticationService.instance
         .requestLocalAuthentication(context, context.strings.authToViewPasskey);
-    if (hasAuthenticated && mounted && context.mounted) {
-      await PasskeyService.instance.openPasskeyPage(context);
+    if (!hasAuthenticated || !context.mounted) return;
+    if (flagService.passkeyManagement) {
+      final openBrowser = await routeToPage<bool>(
+        context,
+        const PasskeysPage(),
+      );
+      if (!context.mounted || openBrowser != true) return;
     }
+    await _passkeyService.openPasskeyPage(context);
   }
 }

@@ -31,6 +31,7 @@ pub struct ProfileData {
     #[serde(rename = "isEmailMFAEnabled")]
     pub is_email_mfa_enabled: bool,
     pub is_two_factor_enabled: Option<bool>,
+    pub passkey_count: Option<i64>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -278,6 +279,7 @@ mod tests {
             .with_body(
                 serde_json::to_string(
                     &json!({"email": "alice@example.org", "usage": 1, "storageBonus": 0,
+                "profileData": {"isEmailMFAEnabled": true, "passkeyCount": 2},
                 "subscription": {"productID": "free", "storage": GB, "expiryTime": 1,
                     "originalTransactionID": "none", "paymentProvider": "", "attributes": {}}}),
                 )
@@ -288,7 +290,12 @@ mod tests {
             .await;
         let client = make_client(server.url());
         client.set_auth_token(Some("token".into()));
-        assert_eq!(client.account_details().await.unwrap().total_storage(), GB);
+        let account = client.account_details().await.unwrap();
+        assert_eq!(account.total_storage(), GB);
+        assert_eq!(
+            serde_json::to_value(account).unwrap()["profileData"]["passkeyCount"],
+            2
+        );
         details.assert_async().await;
     }
 }

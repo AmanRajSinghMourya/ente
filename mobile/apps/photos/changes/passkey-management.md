@@ -1,0 +1,1 @@
+- Added the option to view, rename, and delete passkeys in Two-factor authentication settings.

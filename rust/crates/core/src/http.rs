@@ -286,6 +286,10 @@ impl Api {
         self.request(Method::PUT, path)
     }
 
+    pub fn patch(&self, path: &str) -> RequestBuilder {
+        self.request(Method::PATCH, path)
+    }
+
     pub fn delete(&self, path: &str) -> RequestBuilder {
         self.request(Method::DELETE, path)
     }

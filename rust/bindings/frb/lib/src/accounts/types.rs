@@ -2,6 +2,7 @@ use ente_accounts::{AccountsClient as InnerClient, Error, auth, login, signup};
 pub use ente_accounts::{
     auth::KeyAttributes,
     models::{AuthResponse, TwoFactorRecoveryResponse, TwoFactorSecret, TwoFactorType},
+    security::Passkey,
 };
 use ente_core::b64;
 pub use ente_core::pq::KeyAttributes as PqKeyAttributes;
@@ -358,6 +359,13 @@ pub struct _PqKeyAttributes {
 pub struct _TwoFactorSecret {
     pub secret_code: String,
     pub qr_code: String,
+}
+
+#[frb(mirror(Passkey))]
+pub struct _Passkey {
+    pub id: String,
+    pub friendly_name: String,
+    pub created_at: i64,
 }
 
 #[cfg(test)]
